@@ -199,11 +199,64 @@ class PortNames(unittest.TestCase):
         ]
         for outs, ins, want_out, want_in in cases:
             ports = gp5tool.MidiPorts.__new__(gp5tool.MidiPorts); ports.mido = Mido(outs, ins)
-            mine = [n for n in ports.names() if "GP-5" in n]
+            mine = [n for n in ports.names() if gp5tool.is_gp5_port(n)]
             self.assertEqual(mine, [want_out])
             link = ports.open(want_out)
             self.assertEqual((link.out, link.inp), (("out", want_out), ("in", want_in)))
         self.assertEqual(gp5tool.port_base("GP-5"), "GP-5")
+
+    # A GP-50's port names start with "GP-5" too ("GP-50 0" / "GP-50 1" on Windows), so a name match
+    # must not take one for a GP-5 or send it a query.
+    GP5 = ["GP-5:GP-5 MIDI 1 16:0", "GP-5 Open FW 2", "GP-5 Open FW:GP-5 Open FW MIDI 1 16:0", "GP-5 Open FW",
+           "GP-5 1", "GP-5 2", "GP-5 Open FW 1", "GP-5 MIDI 1", "GP-5 Open FW MIDI 1", "2- GP-5", "2- GP-5 Open FW"]
+    GP50 = ["GP-50 MIDI", "GP-50:GP-50 MIDI 1 20:0", "GP-50 0", "GP-50 1", "GP-50 Open FW", "GP-50 Open FW 2",
+            "GP-50 MIDI 1"]
+
+    class Listed:
+        """Ports that list `names` and open into a pedal that never answers."""
+        def __init__(self, names): self.n, self.opened = names, []
+        def names(self): return self.n
+        def open(self, name):
+            self.opened.append(name)
+            return FakeLink(FakePedal(mute=True))
+
+    def test_only_a_gp5_device_name_is_a_gp5(self):
+        fast()
+        for n in self.GP5:
+            self.assertTrue(gp5tool.is_gp5_port(n), n)
+            want = gp5tool.MODE_OPEN if "Open FW" in n else MODE_SILENT
+            self.assertEqual(gp5tool.find(self.Listed([n])), (n, want), n)
+            self.assertEqual(gp5tool.is_gp5_port(n, open_only=True), "Open FW" in n, n)
+        for n in self.GP50:
+            self.assertFalse(gp5tool.is_gp5_port(n), n)
+            self.assertFalse(gp5tool.is_gp5_port(n, open_only=True), n)
+        ports = self.Listed(self.GP50)
+        self.assertEqual(gp5tool.find(ports), (None, None))
+        self.assertEqual(ports.opened, [])             # a GP-50 is never sent the 12 30 query
+
+    def test_a_gp50_listed_first_is_passed_over(self):
+        fast()
+        for names, want in [(["GP-50 1", "GP-5 2"], ("GP-5 2", MODE_SILENT)),
+                            (["GP-50:GP-50 MIDI 1 20:0", "GP-5:GP-5 MIDI 1 16:0"], ("GP-5:GP-5 MIDI 1 16:0", MODE_SILENT)),
+                            (["GP-50 Open FW", "GP-5 Open FW 2"], ("GP-5 Open FW 2", gp5tool.MODE_OPEN)),
+                            # made up: only a plain substring test takes it, so a call site that goes back to one fails
+                            (["GP-5 Open FW0", "GP-5 Open FW 2"], ("GP-5 Open FW 2", gp5tool.MODE_OPEN))]:
+            ports = self.Listed(names)
+            self.assertEqual(gp5tool.find(ports), want)
+            self.assertNotIn(names[0], ports.opened)
+
+    def test_gp5_link_opens_only_a_gp5_open_fw_port(self):
+        import gp5_link
+        old = gp5_link.MidiPorts
+        try:
+            ports = self.Listed(["GP-50 Open FW", "GP-5 Open FW0", "GP-50 1", "GP-5 2", "GP-5 Open FW 2"])
+            gp5_link.MidiPorts = lambda: ports
+            gp5_link.open_link()
+            self.assertEqual(ports.opened, ["GP-5 Open FW 2"])
+            gp5_link.MidiPorts = lambda: self.Listed(self.GP50 + ["GP-5 2"])
+            with self.assertRaises(SystemExit): gp5_link.open_link()
+        finally:
+            gp5_link.MidiPorts = old
 
 
 @NEED_STOCK

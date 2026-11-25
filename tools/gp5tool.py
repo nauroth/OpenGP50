@@ -203,6 +203,13 @@ def port_base(name):
     return re.sub(r"\s+\d+$", "", name.split(":")[0]).strip()
 
 
+def is_gp5_port(name, open_only=False):
+    """True when the port name holds 'GP-5 Open FW' (or 'GP-5' too unless open_only) with no digit right after it.
+    A plain substring test is not enough: a Valeton GP-50 shows 'GP-50 0' / 'GP-50 1' on Windows. Matching less
+    than the whole device name keeps every form the systems add, such as '2- GP-5' or 'GP-5 MIDI 1'."""
+    return re.search(re.escape(OPEN_PORT if open_only else ANY_PORT) + r"(?!\d)", name) is not None
+
+
 # ---- surviving "RtMidi -304" (macOS) ----
 # Now and then (seen right after a flash, while the pedal re-enumerates, and with tools run back to back) macOS can't
 # create a MIDI client. python-rtmidi then ends the whole program from C++ (std::terminate, SIGABRT): Python can't catch
@@ -330,9 +337,9 @@ def find(ports):
         names = ports.names()
     except Exception:
         return None, None
-    name = next((n for n in names if OPEN_PORT in n), None)
+    name = next((n for n in names if is_gp5_port(n, open_only=True)), None)
     if name: return name, MODE_OPEN
-    name = next((n for n in names if ANY_PORT in n), None)
+    name = next((n for n in names if is_gp5_port(n)), None)
     if not name: return None, None
     # While the pedal restarts, a port can still be listed and fail on open or send (Windows raises
     # "error sending sysex message"). That is "not there yet", not an error.

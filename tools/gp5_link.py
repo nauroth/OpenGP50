@@ -75,7 +75,7 @@ def ask(link, payload, timeout=1.0):
 
 def open_link():
     ports = MidiPorts()
-    names = [n for n in ports.names() if gp5tool.OPEN_PORT in n]
+    names = [n for n in ports.names() if gp5tool.is_gp5_port(n, open_only=True)]
     if not names: sys.exit("no GP-5 running the open firmware found on USB")
     return ports.open(names[0])
 

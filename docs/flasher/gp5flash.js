@@ -164,6 +164,13 @@ export function portBase(name) {
   return name.split(":")[0].replace(/\s+\d+$/, "").trim();
 }
 
+// True when the port name holds "GP-5 Open FW" (or "GP-5" too unless openOnly) with no digit right after it.
+// A plain substring test is not enough: a Valeton GP-50 shows "GP-50 0" / "GP-50 1" on Windows. Matching less
+// than the whole device name keeps every form the systems add, such as "2- GP-5" or "GP-5 MIDI 1".
+export function isGp5Port(name, openOnly = false) {
+  return new RegExp(`${openOnly ? OPEN_PORT : ANY_PORT}(?!\\d)`).test(name);
+}
+
 async function ask(link, payload, want, timeout) {
   link.flush();
   await link.send(buildSysex(CLASS_CMD, 0, payload));
@@ -180,9 +187,9 @@ async function ask(link, payload, want, timeout) {
 // [name, mode] of the connected pedal, or [null, null].
 export async function find(ports) {
   const names = await ports.names();
-  let name = names.find((n) => n.includes(OPEN_PORT));
+  let name = names.find((n) => isGp5Port(n, true));
   if (name) return [name, MODE_OPEN];
-  name = names.find((n) => n.includes(ANY_PORT));
+  name = names.find((n) => isGp5Port(n));
   if (!name) return [null, null];
   let link;
   try { link = await ports.open(name); } catch { return [null, null]; }   // still restarting: "not there yet"

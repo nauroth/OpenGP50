@@ -104,6 +104,8 @@ The state query `12 30` gets a reply from Valeton's app or the factory loader:
 | OpenGP5 app | No reply to this query |
 
 `gp5tool.py status` uses those replies and the USB port name **GP-5 Open FW** to tell the states apart.
+The tools and the web flasher take a port for a GP-5 when its name holds **GP-5** or **GP-5 Open FW** and no digit comes next.
+So `GP-5 2`, `GP-5:GP-5 MIDI 1 16:0` and `GP-5 Open FW 2` count. A Valeton GP-50's ports, such as `GP-50 0` and `GP-50 MIDI`, don't.
 
 **Reply rules from 1.0:** add new fields at the end. Keep old fields in place with the same meaning.
 Keep command numbers fixed. A reader must use the fields it knows and skip extra bytes.
