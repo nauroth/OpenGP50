@@ -11,6 +11,7 @@
  *   sim <dsp library> <events> <in.raw> <out.raw> <shot dir> <seconds> <store file or -> <files dir or ->
  * in.raw: int32 mono; out.raw: int32 left, right. Events, one per line, times in ms (simulate.py writes them):
  *   <ms> foot_down | foot_up | para_down | para_up | turn <n> | knob <0..255> | set <id> <value> |
+ *        switch_down <n> | switch_up <n> | knob_turn <knob> <n> |
  *        preset_load <n> | preset_save <n> | shot <name> | storage_changed
  * Prints what happens (LEDs, log lines, the DSP's load) to stderr. */
 #define _DEFAULT_SOURCE
@@ -50,6 +51,10 @@ __attribute__((weak)) void fw_para_up(void) {}
 __attribute__((weak)) void fw_para_click(void) {}
 __attribute__((weak)) void fw_para_hold(void) {}
 __attribute__((weak)) void fw_para_turn(int detents) { (void)detents; }
+__attribute__((weak)) void fw_switch_down(unsigned sw) { if (sw == GP5_SW_FOOT) fw_foot_down(); }
+__attribute__((weak)) void fw_switch_up(unsigned sw) { if (sw == GP5_SW_FOOT) fw_foot_up(); }
+void sim_knob_step(int detents);
+__attribute__((weak)) void fw_knob_turn(unsigned k, int detents) { if (k == GP5_KNOB_L) sim_knob_step(detents); }
 __attribute__((weak)) void fw_storage_changed(void) {}
 __attribute__((weak)) void fw_dsp_ready(void) {}
 __attribute__((weak)) int fw_take(uint32_t *id, uint32_t *value) { (void)id; (void)value; return 0; }
@@ -66,6 +71,8 @@ __attribute__((weak)) const char *fw_name(void) { return "opengp5"; }
 static unsigned knob = 255, level, level_owned;
 static uint32_t led = GP5_LED_ON;
 unsigned gp5_knob(void) { return knob; }
+#define KNOB_STEP 4                                  /* volume per quick-knob detent: about 64 detents end to end */
+void sim_knob_step(int d) { int k = (int)knob + d * KNOB_STEP; knob = (unsigned)(k < 0 ? 0 : k > 255 ? 255 : k); }
 void gp5_level_own(int own) { level_owned = own != 0; }
 void gp5_level_set(unsigned l) { level = l > 255u ? 255u : l; }
 void gp5_led(uint32_t c) { led = c; }
@@ -284,6 +291,9 @@ int main(int argc, char **argv)
             else if (!strcmp(next_op, "para_down")) { para_down = 1; para_held = 0; para_t0 = now_ms; fw_para_down(); }
             else if (!strcmp(next_op, "para_up")) { if (para_down && !para_held) fw_para_click(); para_down = 0; fw_para_up(); }
             else if (!strcmp(next_op, "turn")) fw_para_turn((int)a1);
+            else if (!strcmp(next_op, "switch_down")) fw_switch_down((unsigned)a1);
+            else if (!strcmp(next_op, "switch_up")) fw_switch_up((unsigned)a1);
+            else if (!strcmp(next_op, "knob_turn")) fw_knob_turn((unsigned)a1, (int)a2);
             else if (!strcmp(next_op, "knob")) knob = (unsigned)(a1 < 0 ? 0 : a1 > 255 ? 255 : a1);
 #ifdef GP5_HAS_PARAMS
             else if (!strcmp(next_op, "set")) { if (a1 < GP5_NPARAMS) gp5_params_set_outside((unsigned)a1, (int32_t)a2); else fw_param_set((uint32_t)a1, (uint32_t)a2); }

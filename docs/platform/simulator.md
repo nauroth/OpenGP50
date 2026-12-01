@@ -46,6 +46,8 @@ One line per action, the time in seconds first:
 | `para click`, `para hold` | push PARA and let go after 0.1 s / 0.8 s (`para down` / `para up`: one edge) |
 | `para turn N` | turn PARA N clicks (negative: back) |
 | `knob N` | the volume knob, 0..255 |
+| `switch NAME` | OpenGP50: press and let go of a switch: `foot` (A), `foot_b`, `save`, `exit`, `global`, `drum`, `exp1`, `exp2` (`switch NAME down` / `up`: one edge); calls `fw_switch_down` / `fw_switch_up` |
+| `knob L turn N` | OpenGP50: turn a quick knob (`L`, `M` or `R`) N clicks; calls `fw_knob_turn` |
 | `set NAME VALUE` | a parameter, as Launchpad sets it: by the name shown (`Loop_level` for "Loop level") or the code's (`LOOPLV`); a choice by its name |
 | `preset load N`, `preset save N` | presets, numbered from 1 as on the pedal |
 | `shot NAME` | the screen now, as `NAME.png` |

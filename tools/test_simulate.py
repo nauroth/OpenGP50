@@ -46,6 +46,18 @@ with tempfile.TemporaryDirectory() as d:
     check(sum(1 for v in deep[44100:] if v == 0) > 1000, "set Depth 100 + Square: silent half-waves")
     r = run(d, "bad", "0 set Nope 1\n")
     check(r.returncode != 0 and "no parameter Nope" in r.stderr, "an unknown parameter is refused")
+    # OpenGP50: every switch and quick knob (gp5_firmware.h fw_switch_down, fw_knob_turn), with the platform's defaults
+    r = run(d, "swfoot", "0.2 switch foot\n")
+    check("LEDs: dim red" in r.stderr, "switch foot (foot A) reaches fw_foot_down by default")
+    r = run(d, "swsave", "0.2 switch save\n0.4 switch foot_b\n")
+    check(r.returncode == 0 and "LEDs: dim red" not in r.stderr, "other switches do nothing by default")
+    r = run(d, "swbad", "0.2 switch nope\n")
+    check(r.returncode != 0 and "switch" in r.stderr, "an unknown switch is refused")
+    run(d, "quiet", "0.1 shot q\n", "--knob", "0")
+    run(d, "louder", "0.1 knob L turn +64\n", "--knob", "0")
+    check(level(d / "louder.wav")[0] > level(d / "quiet.wav")[0] + 20, "the left quick knob steps the output level by default")
+    run(d, "midknob", "0.1 knob M turn +64\n", "--knob", "0")
+    check(level(d / "midknob.wav")[0] < level(d / "quiet.wav")[0] + 1, "the other quick knobs do nothing by default")
     store = d / "store.bin"
     run(d, "save", "0.1 set Rate 900\n0.2 preset save 3\n", "--store", str(store))
     r = run(d, "load", "0.1 set Rate 100\n0.2 preset load 3\n0.5 shot loaded\n", "--store", str(store))

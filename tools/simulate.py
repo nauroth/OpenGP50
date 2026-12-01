@@ -13,6 +13,9 @@ No pedal needed (docs/platform/simulator.md).
                       1.0  para turn -2          turn PARA two clicks back
                       1.5  para click            push and let go (para hold: held 0.8 s; para down / para up)
                       2.0  knob 128              the volume knob, 0..255
+                      2.2  switch save           OpenGP50: press and let go of a switch: foot (A), foot_b, save, exit,
+                                                 global, drum, exp1, exp2 (switch save down / up: one edge)
+                      2.4  knob L turn +3        OpenGP50: a quick knob (L, M or R) three clicks on
                       2.5  set Rate 800          a parameter, as a computer sets it: by the name shown (Loop_level for
                                                  "Loop level") or params.h's; a choice by name: set Shape Square
                       3.0  preset load 2         presets as on the pedal, from 1 (preset save 2)
@@ -54,6 +57,9 @@ def param_names(fw):
     return names, choices, shown
 
 
+SWITCHES = ["foot", "foot_b", "save", "exit", "global", "drum", "exp1", "exp2"]   # GP5_SW_* order (gp5_firmware.h)
+
+
 def events(script, names, choices, shown):
     """the script's lines -> (ms, event) pairs, sorted"""
     out = []
@@ -75,6 +81,14 @@ def events(script, names, choices, shown):
             elif w[1] == "turn" and len(w) == 3 and re.match(r"^[+-]?\d+$", w[2]): out.append((t, f"turn {int(w[2])}"))
             else: bad("para click | hold | down | up | turn N")
         elif w[:1] == ["knob"] and len(w) == 2 and w[1].isdigit(): out.append((t, f"knob {int(w[1])}"))
+        elif w[:1] == ["switch"] and len(w) in (2, 3):
+            if w[1] not in SWITCHES: bad(f"no switch {w[1]} (switches: {', '.join(SWITCHES)})")
+            n = SWITCHES.index(w[1])
+            if len(w) == 2: out += [(t, f"switch_down {n}"), (t + 100, f"switch_up {n}")]
+            elif w[2] in ("down", "up"): out.append((t, f"switch_{w[2]} {n}"))
+            else: bad("switch NAME, switch NAME down or switch NAME up")
+        elif w[:1] == ["knob"] and len(w) == 4 and w[1] in ("l", "m", "r") and w[2] == "turn" and re.match(r"^[+-]?\d+$", w[3]):
+            out.append((t, f"knob_turn {'lmr'.index(w[1])} {int(w[3])}"))
         elif w[:1] == ["set"] and len(w) == 3:
             k, v = line[2].upper(), line[3]
             k = k if k in names else shown.get(k, k)                         # the code's name or the one shown
