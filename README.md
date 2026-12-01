@@ -1,3 +1,27 @@
+# OpenGP50
+
+**Open firmware for the Valeton GP-50, built on [OpenGP5](https://github.com/OpenGP5/OpenGP5).**
+
+> [!WARNING]
+> **Work in progress. Nothing here runs on a GP-50 yet.** Don't flash anything from this repository
+> onto a GP-50, and don't flash a GP-5 image onto it: the two pedals use their pins differently.
+
+OpenGP5 is open firmware for the GP-5. Its maintainer keeps it to the GP-5, so GP-50 support lives
+in this fork. The plan:
+
+- The GP-50 becomes a second board next to the GP-5, picked when you build (`--board`).
+- The GP-5 build stays byte for byte the same as upstream's (`tools/test_board_bytes.sh`).
+- Upstream's firmwares, such as NAM Loader, should build for the GP-50 with little or no change.
+- All code is written from measurements and our own notes, under OpenGP5's clean-room rule:
+  nothing from Valeton.
+
+Progress is in the pull requests. Everything below this line is upstream's README, about the GP-5.
+For a GP-5, use [upstream](https://github.com/OpenGP5/OpenGP5).
+
+Not affiliated with or endorsed by Valeton or the OpenGP5 project.
+
+---
+
 <p align="center">
   <img src="docs/assets/opengp5-banner.webp" alt="OpenGP5: an open firmware platform for the Valeton GP-5 guitar pedal" width="100%">
 </p>
