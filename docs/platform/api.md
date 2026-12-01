@@ -70,6 +70,8 @@ You can also build in a browser with GitHub Codespaces. See `firmwares/tremolo` 
 | `bluetooth` | optional | `true`: Bluetooth MIDI (below): the pedal advertises as OpenGP5, MIDI reaches `fw_midi`, the computer's commands work over it |
 | `usb_audio` | optional | the pedal as a USB audio interface (below): on by default with `"platform": "1.0"` or later, off for older firmwares unless `true`; `false` turns it off; `{"record_from": "control"}` for a firmware that finishes its sound on the control processor |
 
+| `boards` | optional | OpenGP50: the boards the firmware runs on, from `gp5` and `gp50`; default `["gp5"]`. `platform/build_firmware.sh --board gp50` refuses a firmware that doesn't list `gp50`. A GP-50 image's metadata block says `"board": "gp50"`; a GP-5 image's has no `board` key |
+
 Run `python3 platform/manifest.py <folder> --check` to validate the fields. Use your firmware folder's path.
 The build creates definitions for both chips: `GP5_FW_ID`, `GP5_SAMPLE_RATE`, `GP5_CTL_MHZ`, `GP5_AUDIO_LINK`,
 `GP5_LINK_WORDS`, `GP5_PRESETS`, `GP5_HAS_PARAMS`, `GP5_BLUETOOTH` and `GP5_USB_AUDIO` (with USB audio
