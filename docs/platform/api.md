@@ -96,6 +96,8 @@ A blocked loop turns the LEDs full red after two seconds. See [Performance](perf
 | `void fw_para_click(void)` | a push let go within 0.6 s (just before `fw_para_up`) |
 | `void fw_para_hold(void)` | a push held 0.6 s (once, while still held; no click follows) |
 | `void fw_para_turn(int detents)` | PARA turned, + clockwise |
+| `void fw_switch_down(unsigned sw)` / `fw_switch_up` | OpenGP50: any switch, debounced (30 ms): `GP5_SW_FOOT` (foot A), `GP5_SW_FOOT_B`, `GP5_SW_SAVE`, `GP5_SW_EXIT`, `GP5_SW_GLOBAL`, `GP5_SW_DRUM`, `GP5_SW_EXP_1`, `GP5_SW_EXP_2`. Not called on the GP-5. Default: foot A calls `fw_foot_down` / `fw_foot_up`, the rest do nothing |
+| `void fw_knob_turn(unsigned knob, int detents)` | OpenGP50: a quick knob turned (`GP5_KNOB_L`, `GP5_KNOB_M`, `GP5_KNOB_R`), + clockwise. Default: the left knob steps the volume (`gp5_knob()`), the others do nothing |
 | `void fw_param_changed(unsigned id)` | a parameter changed from outside: the computer, a preset load ([Parameters](params.md)) |
 | `int fw_param_text(unsigned id, int32_t v, char *text)` | the text of a `GP5_U_CUSTOM` value, up to 15 characters |
 | `void fw_storage_changed(void)` | the computer changed this firmware's files or records: read them again |

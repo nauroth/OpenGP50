@@ -43,6 +43,26 @@ void fw_para_up(void);
 void fw_para_click(void);                 /* ... a push let go before 0.6 s (called just before fw_para_up) */
 void fw_para_hold(void);                  /* ... held for 0.6 s (called once while it is still held; no click follows) */
 void fw_para_turn(int detents);           /* PARA turned, +/- clicks */
+/* OpenGP50: every switch and quick knob, on boards with more than the GP-5's foot switch (the GP-50). On the GP-5 only
+ * fw_foot_down / fw_foot_up fire. Elsewhere the platform calls fw_switch_down / fw_switch_up for each switch (debounced,
+ * 30 ms); their defaults pass GP5_SW_FOOT (foot A) on to fw_foot_down / fw_foot_up, so a GP-5 firmware runs on foot A
+ * unchanged. A firmware that defines fw_switch_down gets every switch, foot A included. */
+#define GP5_SW_FOOT   0u                  /* the GP-5's foot switch; the GP-50's foot A (left) */
+#define GP5_SW_FOOT_B 1u                  /* the GP-50's foot B (right) */
+#define GP5_SW_SAVE   2u
+#define GP5_SW_EXIT   3u
+#define GP5_SW_GLOBAL 4u
+#define GP5_SW_DRUM   5u
+#define GP5_SW_EXP_1  6u                  /* external switches on the EXP/FS jack */
+#define GP5_SW_EXP_2  7u
+void fw_switch_down(unsigned sw);
+void fw_switch_up(unsigned sw);
+#define GP5_KNOB_L 0u                     /* the GP-50's quick knobs under the screen, left to right */
+#define GP5_KNOB_M 1u
+#define GP5_KNOB_R 2u
+void fw_knob_turn(unsigned knob, int detents);   /* + clockwise. Default: GP5_KNOB_L steps the volume (gp5_knob()) on a
+                                             board with no volume pot, as the GP-50's left knob does on stock; the others
+                                             do nothing */
 void fw_storage_changed(void);            /* the computer changed this firmware's files or store records: read them again */
 /* A firmware without params.h sends settings to the DSP through fw_take / fw_setting_count / fw_dsp_ready and gives
  * the computer live access through fw_param_get / fw_param_set (below; all optional). With params.h the platform does
