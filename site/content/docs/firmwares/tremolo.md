@@ -16,7 +16,8 @@ Use it to learn how an OpenGP5 effect handles settings, presets, the screen and 
 | **Press PARA** | Start editing the selected row; press again to finish |
 | **Turn PARA while editing** | Change the value; on PRESET, load the selected slot |
 | **Hold PARA for 0.6 s** | Save the sound in the displayed preset slot |
-| **Press the foot switch** | Toggle the effect; mint LEDs mean on, dim red means off |
+| **Tap the foot switch** | Toggle the effect when you let go; mint LEDs mean on, dim red means off |
+| **Hold the foot switch for 0.8 s** | Open the tuner (tremolo 1.3 or later); press the foot switch or PARA to close it |
 | **Turn the volume knob** | Set the output level |
 
 RATE runs from 0.5 to 15 Hz. DEPTH sets how far the volume falls.

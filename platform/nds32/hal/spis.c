@@ -101,3 +101,6 @@ void gp5_spis_release(void)
 }
 
 int gp5_spis_cs_idle(void) { return (W(A_IN) & CS_BIT) != 0; }   /* chip select high: no exchange running */
+
+uint32_t gp5_spis_flags(void) { return W(SPIS_CLR); }
+uint32_t gp5_spis_ch_status(int tx) { return W(CH(tx ? CH_TX : CH_RX) + 0x1C); }

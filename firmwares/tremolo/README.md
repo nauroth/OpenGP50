@@ -10,7 +10,8 @@ firmwares need: settings declared once as parameters (`params.h`), four presets,
 | turn PARA | pick a row: rate, depth, shape, preset |
 | click PARA | adjust the row picked: turn to change rate (0.5 … 15 Hz), depth, shape (sine, triangle, square), or which preset (loads it); click again when done |
 | hold PARA | save the sound into the preset shown |
-| foot switch | tremolo on / off (LEDs mint = on, dim red = off) |
+| foot switch | tap: tremolo on / off (LEDs mint = on, dim red = off) |
+| hold the foot switch (0.8 s) | the tuner; press the foot switch or PARA to close it |
 | volume knob | output level |
 
 ## Bluetooth and MIDI

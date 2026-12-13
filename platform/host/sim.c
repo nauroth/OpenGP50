@@ -25,6 +25,7 @@
 #include "gp5_firmware.h"
 #include "gp5_fmt.h"
 #include "gp5_font.h"
+#include "gp5_tuner.h"
 #ifdef GP5_HAS_PARAMS
 #include "gp5_params.h"
 void gp5_params_init(void);
@@ -55,6 +56,7 @@ __attribute__((weak)) void fw_switch_down(unsigned sw) { if (sw == GP5_SW_FOOT) 
 __attribute__((weak)) void fw_switch_up(unsigned sw) { if (sw == GP5_SW_FOOT) fw_foot_up(); }
 void sim_knob_step(int detents);
 __attribute__((weak)) void fw_knob_turn(unsigned k, int detents) { if (k == GP5_KNOB_L) sim_knob_step(detents); }
+__attribute__((weak)) void fw_tuner_turn(int detents) { (void)detents; }
 __attribute__((weak)) void fw_storage_changed(void) {}
 __attribute__((weak)) void fw_dsp_ready(void) {}
 __attribute__((weak)) int fw_take(uint32_t *id, uint32_t *value) { (void)id; (void)value; return 0; }
@@ -70,6 +72,7 @@ __attribute__((weak)) const char *fw_name(void) { return "opengp5"; }
 /* ---- controls, level, LEDs ---- */
 static unsigned knob = 255, level, level_owned;
 static uint32_t led = GP5_LED_ON;
+volatile uint8_t dsp_ctl_tuner, dsp_ctl_tuner_acked;    /* the tuner (1.1): the DSP here says yes at once */
 unsigned gp5_knob(void) { return knob; }
 #define KNOB_STEP 4                                  /* volume per quick-knob detent: about 64 detents end to end */
 void sim_knob_step(int d) { int k = (int)knob + d * KNOB_STEP; knob = (unsigned)(k < 0 ? 0 : k > 255 ? 255 : k); }
@@ -231,6 +234,14 @@ static void exchange(unsigned words, uint32_t block, int32_t *ctl_in, int32_t *c
     gp5_link_blocks++;
 }
 
+static int tuner_was;                                /* the tuner has the screen */
+static void draw_all(unsigned *force)               /* the whole screen as it is now (for a shot) */
+{
+    if (gp5_tuner_shown() != tuner_was) { tuner_was = gp5_tuner_shown(); *force = 1; }
+    while (tuner_was ? gp5_tuner_draw((int)*force) : fw_draw((int)*force)) *force = 0;
+    *force = 0;
+}
+
 static const char *led_text(uint32_t c, char *b)
 {
     if (c == GP5_LED_BYPASS) return "dim red";
@@ -248,7 +259,7 @@ int main(int argc, char **argv)
     char line[256], name[200];
     long next_ms = -1; char next_op[32] = ""; long a1 = 0, a2 = 0;
     unsigned words, rate, para_down = 0, para_held = 0, force = 1;
-    int early;
+    int early, tuning = 0;
     uint32_t para_t0 = 0, next_tick = 10, shown_led = 0xFFFFFFFFu, blocks = 0, total;
     double seconds;
     if (argc != 9) { fprintf(stderr, "usage: sim <dsp library> <events> <in.raw> <out.raw> <shot dir> <seconds> <store|-> <files|->\n"); return 2; }
@@ -286,13 +297,19 @@ int main(int argc, char **argv)
                 else sscanf(line, "%*ld %*s %ld %ld", &a1, &a2);
             }
             if (next_ms > (long)now_ms) break;
-            if (!strcmp(next_op, "foot_down")) fw_foot_down();
-            else if (!strcmp(next_op, "foot_up")) fw_foot_up();
-            else if (!strcmp(next_op, "para_down")) { para_down = 1; para_held = 0; para_t0 = now_ms; fw_para_down(); }
-            else if (!strcmp(next_op, "para_up")) { if (para_down && !para_held) fw_para_click(); para_down = 0; fw_para_up(); }
-            else if (!strcmp(next_op, "turn")) fw_para_turn((int)a1);
-            else if (!strcmp(next_op, "switch_down")) fw_switch_down((unsigned)a1);
-            else if (!strcmp(next_op, "switch_up")) fw_switch_up((unsigned)a1);
+            if (!strcmp(next_op, "foot_down")) { if (!gp5_tuner_input(0, 1)) fw_foot_down(); }
+            else if (!strcmp(next_op, "foot_up")) { if (!gp5_tuner_input(0, 0)) fw_foot_up(); }
+            else if (!strcmp(next_op, "para_down")) {
+                if (gp5_tuner_input(1, 1)) para_held = 1;
+                else { para_down = 1; para_held = 0; para_t0 = now_ms; fw_para_down(); }
+            }
+            else if (!strcmp(next_op, "para_up")) {
+                if (!gp5_tuner_input(1, 0)) { if (para_down && !para_held) fw_para_click(); fw_para_up(); }
+                para_down = 0;
+            }
+            else if (!strcmp(next_op, "turn")) { if (!gp5_tuner_shown()) fw_para_turn((int)a1); else fw_tuner_turn((int)a1); }
+            else if (!strcmp(next_op, "switch_down")) { if (!((unsigned)a1 == GP5_SW_FOOT && gp5_tuner_input(0, 1))) fw_switch_down((unsigned)a1); }
+            else if (!strcmp(next_op, "switch_up")) { if (!((unsigned)a1 == GP5_SW_FOOT && gp5_tuner_input(0, 0))) fw_switch_up((unsigned)a1); }
             else if (!strcmp(next_op, "knob_turn")) fw_knob_turn((unsigned)a1, (int)a2);
             else if (!strcmp(next_op, "knob")) knob = (unsigned)(a1 < 0 ? 0 : a1 > 255 ? 255 : a1);
 #ifdef GP5_HAS_PARAMS
@@ -303,7 +320,7 @@ int main(int argc, char **argv)
             else if (!strcmp(next_op, "set")) fw_param_set((uint32_t)a1, (uint32_t)a2);
 #endif
             else if (!strcmp(next_op, "storage_changed")) fw_storage_changed();
-            else if (!strcmp(next_op, "shot")) { while (fw_draw(force)) force = 0; force = 0; shot(argv[5], name); }
+            else if (!strcmp(next_op, "shot")) { draw_all(&force); shot(argv[5], name); }
             else fprintf(stderr, "unknown event '%s'\n", next_op);
             next_ms = -1;
         }
@@ -321,22 +338,37 @@ int main(int argc, char **argv)
             while (gp5_params_take(&id, &v)) send_setting(id, v);
 #endif
             while (fw_take(&id, &v)) send_setting(id, v);
+            dsp_ctl_tuner_acked = dsp_ctl_tuner;
+            gp5_tuner_poll();
+            if (gp5_tuner_shown() != tuner_was) { tuner_was = gp5_tuner_shown(); force = 1; }
             for (unsigned k = 0; k < 8u; k++) {          /* (one call is one main-loop pass on the pedal) */
                 int more;
                 int forced = force;
-                blit_bytes = 0; more = fw_draw(force); force = 0;
+                blit_bytes = 0; more = tuner_was ? gp5_tuner_draw(force) : fw_draw(force); force = 0;
                 if (forced) { if (blit_bytes > blit_first) blit_first = blit_bytes; }
                 else if (blit_bytes > blit_most) blit_most = blit_bytes;
                 if (!more) break;
             }
         }
-        if (led != shown_led) { char b[32]; fprintf(stderr, "[%5u.%03u] LEDs: %s\n", now_ms / 1000u, now_ms % 1000u, led_text(led, b)); shown_led = led; }
+        {   uint32_t lc = gp5_tuner_shown() ? gp5_tuner_led() : led;
+            if (lc != shown_led) { char b[32]; fprintf(stderr, "[%5u.%03u] LEDs: %s\n", now_ms / 1000u, now_ms % 1000u, led_text(lc, b)); shown_led = lc; }
+        }
         /* the DSP's block */
         size_t got = fread(in, sizeof in[0], BLOCK, fin);
         if (got < BLOCK) memset(in + got, 0, (BLOCK - got) * sizeof in[0]);
+        {   /* the tuner (1.1): the guitar at half the rate, as the DSP sends it; while it has the link, no firmware */
+            int32_t w32[GP5_TUNER_WORDS], o32[GP5_TUNER_WORDS];
+            for (unsigned i = 0; i < GP5_TUNER_WORDS; i++) w32[i] = (in[2 * i] >> 1) + (in[2 * i + 1] >> 1);
+            tuning = gp5_tuner_link(w32, o32, GP5_TUNER_WORDS);
+            if (tuning || !link_cb) gp5_link_blocks++;
+        }
+        if (tuning && dsp_ctl_tuner == 2u) for (unsigned i = 0; i < BLOCK; i++) l[i] = r[i] = in[i];   /* the dry guitar */
+        else if (tuning) { memset(l, 0, sizeof l); memset(r, 0, sizeof r); }
+        else {
         if (link_cb) memcpy(dsp_link(0), blocks >= LINK_DELAY ? delay[(blocks - LINK_DELAY) % (LINK_DELAY + 1u)] : zero, words * 4u);
         if (link_cb && early) { dsp_link_early(in); exchange(words, blocks, ctl_in, ctl_out, delay); }   /* at the block's start */
         dsp_block(in, l, r);
+        }
         {
             /* as on the pedal (platform/dsp/audio.h): the level glides, at most 4096 (Q16) a block, from 0 at start */
             static int32_t g_now;
@@ -352,9 +384,9 @@ int main(int argc, char **argv)
         }
         fwrite(out, sizeof out[0], 2 * BLOCK, fout);
         /* the audio link's exchange */
-        if (link_cb && !early) exchange(words, blocks, ctl_in, ctl_out, delay);                         /* after the block */
+        if (link_cb && !early && !tuning) exchange(words, blocks, ctl_in, ctl_out, delay);              /* after the block */
     }
-    while (fw_draw(force)) force = 0;
+    draw_all(&force);
     shot(argv[5], "end");
     fprintf(stderr, "screen: at most %lu bytes sent in one fw_draw call while running (one main-loop pass; the whole screen is 25,600;"
                     " the first full draw: %lu)\n", blit_most, blit_first);

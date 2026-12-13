@@ -60,7 +60,19 @@ RECOVERY = ("Recovery: unplug the pedal, hold the foot switch and the PARA knob,
 
 
 class Problem(Exception):
-    pass
+    status = None       # the pedal's last update status when it refused a frame (None: it didn't answer)
+
+
+# Why the first section didn't start. The factory loader answers 01 to a message that reached it cut off or damaged: it
+# takes each USB packet as a whole message, and Windows 11 may split one (OpenGP5 #17, #20, #23; microsoft/MIDI#944).
+# A stalled DSP updater gives no answer at all: the loader waits for it without end.
+DOCS = "https://opengp5.github.io/docs/platform/known-limits/"
+REFUSED = ("Nothing was written. The message reached the pedal damaged. This is not the DSP updater fault.\n"
+           "On Windows 11, switch the pedal's MIDI driver to \"USB Audio Device\" and flash again:\n"
+           "%s#windows-11-error-code-01\n"
+           "On any system: plug the pedal straight into the computer, or try another cable, port or computer." % DOCS)
+STALLED = ("Nothing was written. If this happens every time, the audio processor's updater is stalling, a known fault "
+           "on some pedals:\n%s#reported-dsp-update-fault" % DOCS)
 
 
 # ---------------------------------------------------------------- image checks (no device)
@@ -432,8 +444,10 @@ def send_reliably(link, raw, timeout, what):
         if attempt: time.sleep(Timing.retry_delay)
         st = send_acked(link, raw, timeout)
         if st == 0: return attempt
-    raise Problem("the pedal stopped acknowledging at %s (%s)." %
-                  (what, "no answer" if st is None else "error code %02x" % st))
+    e = Problem("the pedal stopped acknowledging at %s (%s)." %
+                (what, "no answer" if st is None else "error code %02x" % st))
+    e.status = st
+    raise e
 
 
 def flash(ports, sections, say, progress=None, end_image=True):
@@ -457,8 +471,7 @@ def flash(ports, sections, say, progress=None, end_image=True):
                 send_reliably(link, body[0][1], Timing.begin, "the erase of the %s section" % NAMES[t])
             except Problem as e:
                 if not started:
-                    raise Problem(str(e) + "\nNothing was written. If this happens every time, the audio processor's "
-                                  "updater is stalling\n(a known fault on at least one unit; see 'Known limits' in GETTING-STARTED.md).")
+                    raise Problem(str(e) + "\n" + (STALLED if e.status is None else REFUSED))
                 raise
             started = True
             time.sleep(Timing.begin_settle)

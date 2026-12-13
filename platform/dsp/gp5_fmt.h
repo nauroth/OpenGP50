@@ -20,6 +20,9 @@ static unsigned gp5__put_u(char *o, unsigned n, unsigned max, uint32_t v, unsign
     return n;
 }
 
+#if defined(__arm__) && !defined(GP5_HOST) && defined(GP5_COMMANDS_IN_RAM)
+__attribute__((section(".code_ram"), noinline))   /* the DSP's command path (responder.c) */
+#endif
 static __attribute__((unused)) unsigned gp5_vfmt(char *o, unsigned max, const char *f, va_list ap)
 {
     unsigned n = 0;

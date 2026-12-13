@@ -10,6 +10,8 @@ The DSP is the digital signal processor that handles sound.
 - The flash stops at the start of a DSP part (`dsp`, `dsp-data` or `models`), before anything is written to it.
 - It happens every time, with every tool: Launchpad, the web flasher, `gp5tool.py`, Valeton Suite.
 - The app part (`app`) and the presets (`presets`) on their own do flash.
+- The tools say **no answer**. If they say **error code 01**, the computer is the likely cause, not this fault. Follow
+  [Windows 11: error code 01](known-limits.md#windows-11-error-code-01) before you open the pedal.
 
 If the pedal starts after you unplug and reconnect it, its old build still runs.
 Use this guide to get past the fault when installing a new build. If the pedal now always starts in update mode (the
@@ -18,7 +20,9 @@ Use this guide to get past the fault when installing a new build. If the pedal n
 **Cause.** After the DSP updater resets its flash memory, a brief read fault can send its timer to the wrong address.
 The updater then waits for a counter that does not change. The fix changes four bytes so the counter uses an address
 that avoids the fault. You need to run OpenGP5 on the pedal to apply it.
-Want to help find a way to apply it without opening the pedal? See [DSP updater fault: help wanted](dsp-updater-fault.md).
+There is no way to apply it without opening the pedal: every USB-only route was ruled out at the code level
+(the fault freezes the one path a software fix would need). The full reasoning is in
+[DSP updater fault](dsp-updater-fault.md).
 
 > **Risk.** This procedure means opening the pedal, wiring J7 and using a debugger. Wiring errors can damage the pedal.
 > Step 2 reads memory. Step 3 changes RAM for one powered session. Step 4 flashes firmware, and step 6 writes a
@@ -160,6 +164,13 @@ Run `gp5tool.py tickfix` to check the fix's state. Other flash faults still need
 
 ## Troubleshooting
 
+- **The flash in step 4 stops with error code 01**: the nudge worked, but the pedal received a damaged message. On
+  Windows 11, [change the MIDI driver](known-limits.md#windows-11-error-code-01), then repeat from step 1.
+- **The pedal isn't on USB with the case open**: if you unplugged the screen to reach J7, plug it back in. On one pedal,
+  USB came back only with the screen connected (ModelerLab, OpenGP5 #18).
+- **An adapter keeps timing out**: try another one. On Windows, ModelerLab (OpenGP5 #18) got past an FT232H's timeouts
+  with an ST-Link V2 clone, the WinUSB driver (Zadig) and OpenOCD's native `st-link` driver. `j7_nudge.py` uses the older
+  `hla` driver, so this needs a change to its OpenOCD setup for now.
 - **OpenOCD can't connect** ("Error connecting DP", no DAP info): check the three wires first. If they're right,
   unplug both devices before checking the SWCLK and SWDIO connections against the pin table. On Linux, OpenOCD may need permission for USB devices (run it
   once with `sudo`, or add a udev rule for `0403:6014`, or `0483:3748` for an ST-Link). On Windows, the FT232H needs
@@ -180,6 +191,9 @@ Run `gp5tool.py tickfix` to check the fix's state. Other flash faults still need
 - **`save` says the vector table isn't the one this was made for**: make sure the pedal started normally (not in
   update mode) and run it again. If it still says so, your pedal's updater is a different version: report it.
 - **`tickfix --apply` says the updater "isn't the known one"**: the same: report it, nothing was written.
+- **`nudge` says OpenOCD stopped answering** (it printed OpenOCD's last lines): unplug the pedal (that undoes
+  everything nudge changed) and start again at step 1. Use a current OpenOCD (xPack 0.12 or later; 0.11 builds are
+  old) and keep the wires short. If it happens again, report it with those lines.
 - **The flash in step 4 still stops**: unplug the pedal, start again at step 1, and report it with the output.
 
 ## Reporting results

@@ -12,10 +12,16 @@ It does not include a firmware installer. Check the table to see what it holds:
 | NAM Loader | Captures, cab IRs, IR choices, gate and EQ settings |
 | Dreamcatcher | Presets |
 | Firmware with the parameter API, added in platform 0.7 | Saved settings, presets and files |
-| Valeton's firmware | The 100 presets |
+| Valeton's firmware | The 100 presets, the settings, and SnapTones and user IRs with the mod below |
 
-Launchpad cannot back up Valeton SnapTones or user IRs. Export those in Valeton Suite before you switch firmware.
-Valeton's global settings stay on the pedal.
+Valeton SnapTones and user IRs stay on the pedal when you install OpenGP5 firmware. Installing Valeton's firmware
+again can clear them, so back them up first. Valeton's own firmware can't send them to Launchpad. To back them up on Valeton's firmware,
+install the **Back up SnapTones and user IRs** [mod](../mods/) once; after that every backup holds them. Backups
+from a firmware built on OpenGP5 1.2 or later hold them too. Restore them with Valeton's firmware installed; each
+goes back to its own slot.
+The settings in a Valeton backup are input level, rec level, monitor level, Bluetooth rec level, no cab,
+footswitch mode and screen brightness. Launchpad can't set the language: if the backup's language is different, the restore says so, and
+you change it in the pedal's menu.
 
 ## Back up
 
@@ -25,7 +31,7 @@ Valeton's global settings stay on the pedal.
 
 ## Restore
 
-1. Install the firmware that the backup came from. If the pedal runs a different one, [flash it](../flash/) first.
+1. Install the firmware that the backup came from. For Valeton SnapTones and user IRs, install Valeton's firmware. If the pedal runs a different one, [flash it](../flash/) first.
 2. Select a backup in the list, or click **Open a file**.
 3. Tick the parts you want to restore, then click **Restore** and confirm.
 4. Restart the pedal if Launchpad asks you to do so.

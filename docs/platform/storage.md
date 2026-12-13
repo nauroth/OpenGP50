@@ -28,7 +28,9 @@ Launchpad clears the shared area and writes Valeton's preset-order table at `0x1
 The table is 100 bytes, numbered 0 through 99. Without it, Valeton's firmware can refuse to save presets.
 
 Valeton then shows its **factory presets**. Restore your preset backup to get your saved presets back.
-Import exported SnapTones and user IRs in Valeton Suite; Launchpad cannot back them up.
+Valeton's full update also clears SnapTones and user IRs (they live in the DSP's flash, from `0x157000`; OpenGP5
+firmwares never write there). Launchpad backs them up while a firmware on OpenGP5 1.2 or later runs (DSP commands `0x7F08`/`0x7F09`) and
+puts them back on Valeton's firmware with Valeton's own upload commands.
 
 ## The map (control processor flash)
 

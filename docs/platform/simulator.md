@@ -69,7 +69,7 @@ OpenGP5 examples send up to about 8 KB of the 25.6 KB screen in a pass. The tool
 | `--check` | build with the address and undefined-behaviour checkers: a crash or a bad memory access stops with the file and line it happened on |
 | `--shots DIR`, `--out WAV` | where screens and sound go |
 
-## How close is it to the pedal?
+## What matches the pedal and what doesn't
 
 **The same:**
 - The firmware's own code, both halves.

@@ -1,4 +1,4 @@
-# Passthrough: the template
+# Passthrough
 
 The smallest firmware built with OpenGP5, meant to be copied: the guitar goes to both outputs unchanged and
 the volume knob sets the level. [Your first effect](../../docs/platform/first-effect.md) turns a copy of it

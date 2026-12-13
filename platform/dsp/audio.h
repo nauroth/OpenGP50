@@ -272,10 +272,38 @@ static void usb_audio_block(int32_t *bl, int32_t *br) {
 }
 #endif
 
+#if defined(GP5_TUNER) && defined(AUDIO_SPI1) && defined(GP5_FIRMWARE) && defined(AUDIO_LEVEL)
+/* The tuner (OpenGP5 1.1, platform/nds32/gp5_tuner.c). Told by the control processor (0x7F07), the firmware's sound
+ * fades out over 16 blocks; then fw_process() pauses and the guitar goes to the control processor instead, at half
+ * the sample rate, in the link's first 32 words. Told to stop, the firmware runs again at once, its sound held off for
+ * 6 blocks (while its own link words come back) and then faded in. With the dry guitar asked for (0x7F07 value 2), the
+ * guitar takes the firmware's place: the two crossfade. */
+#define TUNER_ON
+static volatile uint8_t tuner_want, tuner_dry;
+static uint8_t tuner_hold;
+static int32_t tuner_g = 65536;                                /* Q16: the firmware's sound */
+static void tuner_fade(int32_t *bl, int32_t *br, const int32_t *dry) {
+    int32_t t, d;
+    if (tuner_want) tuner_hold = 6; else if (tuner_hold) tuner_hold--;
+    t = tuner_hold ? 0 : 65536; d = t - tuner_g;
+    if (d > 4096) d = 4096; else if (d < -4096) d = -4096;
+    if (tuner_g == 65536 && !d) return;
+    for (int i = 0; i < 64; i++) {
+        int32_t gi = tuner_g + ((d * (i + 1)) >> 6);
+        int64_t dg = tuner_dry ? (int64_t)dry[i] * (65536 - gi) : 0;
+        bl[i] = (int32_t)(((int64_t)bl[i] * gi + dg) >> 16);
+        br[i] = (int32_t)(((int64_t)br[i] * gi + dg) >> 16);
+    }
+    tuner_g += d;
+}
+#endif
+
 /* Poll: when all 4 channels finished a block, arm the other half and pass the finished input
  * half straight to the finished output half (it plays one block later). Returns 1 per block. */
 #define LEVEL_GLIDE 4096                                       /* Q16 level per block */
-static int audio_poll(void) {
+/* At the start of a 32-byte cache line (1.2): its timing then doesn't depend on the code before it, which shifted it
+ * (and the firmware's fw_process inlined in it) by a firmware's unrelated changes */
+__attribute__((aligned(32))) static int audio_poll(void) {
     ST[18] = REG(ADMA + 0x1C);
     if (!REG(ADMA + 0x00)) return 0;
     uint32_t f = REG(ADMA + 0x04) & 0xFu;
@@ -316,17 +344,32 @@ static int audio_poll(void) {
         if (dsp_quiet) {                                       /* before an update: plain passthrough */
             for (int i = 0; i < 64; i++) { bl[i] = blk[i]; br[i] = blk[i]; }
         } else {
+#ifdef TUNER_ON
+            const int tuning = tuner_want && !tuner_g;         /* faded out: the guitar goes to the tuner */
+#else
+            const int tuning = 0;
+#endif
 #ifdef AUDIO_SPI1
             spi1_take();
 #ifdef GP5_LINK_EARLY
-            fw_link_early(blk, (int32_t *)LINK_OUT);
+            if (!tuning) fw_link_early(blk, (int32_t *)LINK_OUT);
             for (uint32_t i = 0; i < LINK_T; i++) REG(RAW_TX + 4u + 4u * i) = REG(LINK_OUT + 4u * i);
             spi1_block();
 #endif
 #endif
-            fw_process(blk, bl, br);
+            if (tuning) for (int i = 0; i < 64; i++) { bl[i] = 0; br[i] = 0; }
+            else fw_process(blk, bl, br);
+#ifdef TUNER_ON
+            tuner_fade(bl, br, blk);
+#endif
 #if defined(GP5_USB_AUDIO) && defined(AUDIO_SPI1)
             usb_audio_block(bl, br);
+#endif
+#ifdef TUNER_ON
+            if (tuning) {                                      /* after USB audio's words: these win */
+                int32_t *o = gp5_link_out();
+                for (int i = 0; i < 32; i++) o[i] = (blk[2 * i] >> 1) + (blk[2 * i + 1] >> 1);
+            }
 #endif
         }
         /* The level glides to the one the NDS32 sent, at most LEVEL_GLIDE per block (full scale in 16 blocks, 23 ms):

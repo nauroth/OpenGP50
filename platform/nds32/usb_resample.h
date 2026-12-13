@@ -3,8 +3,9 @@
 #define RS_TAPS 16u
 #define RS_PHASES 64u
 #define RS_PHASE_BITS 6u
-/* const (flash): a copy in RAM measured no faster on the pedal (2026-11-23) and RAM is short */
-static const int16_t rs_table[65][16] = {
+/* const (flash): a copy in RAM measured no faster on the pedal (2026-11-23) and RAM is short. Word-aligned: the
+ * resampler reads a row two coefficients at a time */
+static const int16_t rs_table[65][16] __attribute__((aligned(4))) = {
     {19, -102, 325, -761, 1406, -2135, 2722, 29820, 2722, -2135, 1406, -761, 325, -102, 19, 0},
     {19, -100, 317, -734, 1334, -1959, 2261, 29807, 3195, -2311, 1478, -787, 333, -103, 19, -1},
     {19, -98, 309, -707, 1260, -1783, 1811, 29775, 3677, -2486, 1548, -811, 339, -104, 20, -1},

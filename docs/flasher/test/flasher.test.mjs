@@ -107,6 +107,12 @@ test("flash: a stall at the erase says nothing was written", async () => {
   assert.deepEqual(p.written, {});
 });
 
+test("flash: a refused erase (error 01, a message damaged on the way) isn't called a stall", async () => {
+  const p = new FakePedal(F.MODE_LOADER, { nakBegin: true });
+  await assert.rejects(F.flash(p, SMALL, say), (e) => /error code 01/.test(e.message) && /Windows 11/.test(e.message) && !/stalling/.test(e.message));
+  assert.deepEqual(p.written, {}); assert.equal(p.ended, false);
+});
+
 test("flash: dying mid-section reports INCOMPLETE and never ends the image", async () => {
   const p = new FakePedal(F.MODE_LOADER, { dieAt: 500 });
   await assert.rejects(F.flash(p, SMALL, say), (e) => /INCOMPLETE/.test(e.message) && /Recovery/.test(e.message));
