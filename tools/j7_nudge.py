@@ -127,12 +127,14 @@ class OpenOCD:
         self.cfg = tempfile.NamedTemporaryFile("w", suffix=".cfg", delete=False)
         self.adapter = adapter
         self.cfg.write(openocd_cfg(adapter, port)); self.cfg.close()
-        self.proc = subprocess.Popen([exe, "-f", self.cfg.name], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                     text=True)
+        # OpenOCD's own output goes to a file, so it can be shown if OpenOCD stops answering later (OpenGP5 #17)
+        self.log = tempfile.NamedTemporaryFile("w+", suffix=".log", delete=False)
+        self.proc = subprocess.Popen([exe, "-f", self.cfg.name], stdout=self.log, stderr=subprocess.STDOUT, text=True)
         self.sock = None
+        self.hung = False
         for _ in range(50):
             if self.proc.poll() is not None:
-                out = self.proc.stdout.read()
+                out = self.output()
                 raise Problem("OpenOCD stopped:\n" + out.strip() + "\n\n" + explain_failure(out, self.adapter))
             try:
                 self.sock = socket.create_connection(("127.0.0.1", port), timeout=1); break
@@ -142,13 +144,28 @@ class OpenOCD:
             self.close(); raise Problem("OpenOCD didn't open its port")
         self.sock.settimeout(10)
 
+    def output(self, last=40):
+        """the last lines OpenOCD printed"""
+        try:
+            with open(self.log.name, errors="replace") as f: lines = f.read().splitlines()
+        except OSError:
+            return ""
+        return "\n".join(lines[-last:])
+
     def cmd(self, text):
-        self.sock.sendall(text.encode() + b"\x1a")
-        buf = b""
-        while not buf.endswith(b"\x1a"):
-            part = self.sock.recv(4096)
-            if not part: raise Problem("OpenOCD closed the connection")
-            buf += part
+        if self.hung: raise Problem("OpenOCD isn't answering")
+        try:
+            self.sock.sendall(text.encode() + b"\x1a")
+            buf = b""
+            while not buf.endswith(b"\x1a"):
+                part = self.sock.recv(4096)
+                if not part: raise Problem("OpenOCD closed the connection:\n" + self.output())
+                buf += part
+        except (socket.timeout, TimeoutError, ConnectionError) as e:
+            self.hung = True
+            raise Problem(f"OpenOCD stopped answering (`{text.split()[0]}`: {e or 'timed out'}). Its last lines, "
+                          "please include them in a report:\n" + (self.output() or "(it printed nothing)") +
+                          "\n\nUnplug the pedal to start again: everything nudge changes is in its RAM, so that undoes it.") from None
         return buf[:-1].decode(errors="replace")
 
     def read32(self, addr, n=1):
@@ -179,8 +196,9 @@ class OpenOCD:
             self.proc.wait(timeout=5)
         except Exception:
             self.proc.kill()
-        try: os.unlink(self.cfg.name)
-        except OSError: pass
+        for f in (self.cfg, self.log):
+            try: f.close(); os.unlink(f.name)
+            except OSError: pass
 
 
 def table_ok(words): return hashlib.sha256(struct.pack("<64I", *words[:64])).hexdigest() == TABLE_SHA
@@ -203,6 +221,16 @@ def load_saved(path):
 
 NO_SAVED_HINT = ("If everything else matches the known stall, the stall may be spoiling the debugger's reads too: "
                  "start the pedal normally, run `j7_nudge.py save`, then put it in update mode and try again.")
+
+
+def no_saved_hint(path):
+    """when no saved table was found: where it was looked for (OpenGP5 #22: saved as one user, checked as root, whose
+    home folder is another)"""
+    return (f"No saved table was found at {path}. If you ran save before, run check and nudge as the same user "
+            "(sudo changes the home folder), or give the file with --table. " + NO_SAVED_HINT)
+
+
+def only_table(bad): return bool(bad) and all("vector table" in b for b in bad)
 
 
 def stalled_state(ocd, saved=None):
@@ -248,29 +276,34 @@ def cmd_save(ocd, path=SAVED_TABLE):
     return 0
 
 
-def cmd_check(ocd, saved=None):
+def cmd_check(ocd, saved=None, table_path=SAVED_TABLE):
     info = ocd.cmd("dap info").strip().splitlines()
     print("connected over J7: " + (info[0] if info else "(no DAP info)"))
     regs, bad, _ = stalled_state(ocd, saved)
     print("registers: " + ", ".join(f"{k} {v:#010x}" for k, v in regs.items()))
     ocd.cmd("resume")
+    if bad and saved is None and only_table(bad):
+        # (every register as in the known stall; only the table read differs, and there's no saved copy to use)
+        print("This looks like the known stall, but the vector table read through it is damaged:\n  - " + "\n  - ".join(bad))
+        print(no_saved_hint(table_path))
+        return 1
     if bad:
         print("Not the updater stall this fixes:\n  - " + "\n  - ".join(bad))
         print("(Normal when the pedal is running normally, or after `gp5tool.py tickfix --apply`.)")
-        if saved is None and any("vector table" in b for b in bad): print(NO_SAVED_HINT)
+        if saved is None and any("vector table" in b for b in bad): print(no_saved_hint(table_path))
         return 1
     print("The DSP's updater is stalled the known way: `j7_nudge.py nudge` gets it through this session." +
           (" (Using the saved copy of the table.)" if saved is not None else ""))
     return 0
 
 
-def cmd_nudge(ocd, saved=None):
+def cmd_nudge(ocd, saved=None, table_path=SAVED_TABLE):
     if ocd.read32(DHCSR)[0] & 0x20000:
         raise Problem("the DSP was already halted (another debugger?): stop it and try again")
     regs, bad, table = stalled_state(ocd, saved)
     if bad:
         ocd.cmd("resume")
-        hint = "\n" + NO_SAVED_HINT if saved is None and any("vector table" in b for b in bad) else ""
+        hint = "\n" + no_saved_hint(table_path) if saved is None and any("vector table" in b for b in bad) else ""
         raise Problem("refusing, nothing changed: this isn't the known stall:\n  - " + "\n  - ".join(bad) +
                       "\nIs the pedal in update mode (hold the foot switch and PARA while plugging it in) and has "
                       "nothing been nudged since it started?" + hint)
@@ -285,8 +318,11 @@ def cmd_nudge(ocd, saved=None):
         if ocd.read32(VTOR)[0] != TABLE_COPY: raise Problem("the DSP didn't take the new table")
         ocd.write32(WRONG, [2])
     except Exception:
-        ocd.write32(VTOR, [0]); ocd.write32(WRONG, [saved_wrong]); ocd.write32(TABLE_COPY, saved_copy)
-        ocd.cmd("resume")
+        try:                                                    # put everything back (not if OpenOCD hung)
+            ocd.write32(VTOR, [0]); ocd.write32(WRONG, [saved_wrong]); ocd.write32(TABLE_COPY, saved_copy)
+            ocd.cmd("resume")
+        except Problem:
+            pass
         raise
     ocd.cmd("resume")
     time.sleep(0.3)
@@ -311,7 +347,7 @@ def main(argv=None):
         saved = None if a.what == "save" else load_saved(a.table)
         ocd = OpenOCD(a.openocd, a.port, a.adapter)
         if a.what == "save": return cmd_save(ocd, a.table)
-        return cmd_check(ocd, saved) if a.what == "check" else cmd_nudge(ocd, saved)
+        return cmd_check(ocd, saved, a.table) if a.what == "check" else cmd_nudge(ocd, saved, a.table)
     except FileNotFoundError:
         print("OpenOCD isn't installed (or give its path with --openocd): see docs/platform/j7-recovery.md"); return 2
     except Problem as e:

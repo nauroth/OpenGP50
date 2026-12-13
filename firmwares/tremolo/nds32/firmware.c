@@ -5,7 +5,8 @@
  *   turn PARA      pick a row: RATE, DEPTH, SHAPE, PRESET
  *   click PARA     adjust the row picked (turn to change; click again when done). On PRESET, turning loads presets
  *   hold PARA      save the sound into the preset shown
- *   foot switch    tremolo on / off (LED mint / dim red; the values turn grey while it is off)
+ *   foot switch    tap: tremolo on / off (LED mint / dim red; the values turn grey while it is off)
+ *                  hold (0.8 s): the tuner (the platform's, 1.1); a press of either control closes it
  *   volume knob    output level (the platform's default)
  *   MIDI           over USB or Bluetooth (firmware.json "bluetooth": true): Program Change 0..3 loads presets 1..4,
  *                  controllers 20..23 set RATE, DEPTH, SHAPE and on / off (params.h's order), value 0..127 */
@@ -25,7 +26,20 @@ static void show_on(void)
 }
 
 void fw_init(void) { show_on(); }
-void fw_foot_down(void) { gp5_param_set(GP5_P_ON, !gp5_param(GP5_P_ON)); show_on(); }
+/* The foot switch: a tap acts when it is let go, so that holding it can open the tuner instead */
+#define TUNER_HOLD_MS 800u
+static uint32_t foot_t0;
+static uint8_t foot_down, foot_tuner;
+void fw_foot_down(void) { foot_down = 1; foot_tuner = 0; foot_t0 = gp5_ms(); }
+void fw_tick(void)
+{
+    if (foot_down && !foot_tuner && gp5_ms() - foot_t0 >= TUNER_HOLD_MS) foot_tuner = (uint8_t)gp5_tuner_show();
+}
+void fw_foot_up(void)
+{
+    if (foot_down && !foot_tuner) { gp5_param_set(GP5_P_ON, !gp5_param(GP5_P_ON)); show_on(); }
+    foot_down = 0;
+}
 void fw_param_changed(unsigned id) { if (id == GP5_P_ON) show_on(); }        /* from a computer */
 void fw_para_turn(int d) { gp5_ui_page_turn(&page, d); }
 void fw_para_click(void) { gp5_ui_page_click(&page); }

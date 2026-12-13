@@ -12,4 +12,8 @@ int  gp5_spis_done(void);                                    /* both channels fi
 void gp5_spis_release(void);                 /* stop; pins A20..A23 back as they were */
 void gp5_spis_rearm(const void *tx, void *rx, uint32_t n);   /* clear the flags and arm the next exchange */
 int  gp5_spis_cs_idle(void);                                 /* 1 between exchanges (chip select high) */
+/* (1.1, diagnostics) the slave's flags register as read (bit 3: receive overrun), each channel's status (bit 0 done,
+ * bit 10 error) and the channel's length register, without changing anything */
+uint32_t gp5_spis_flags(void);
+uint32_t gp5_spis_ch_status(int tx);
 #endif

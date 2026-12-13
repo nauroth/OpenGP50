@@ -29,7 +29,7 @@ Not affiliated with or endorsed by Valeton or the OpenGP5 project.
 <p align="center"><b>Open firmware for the Valeton GP-5 guitar pedal, written from scratch, and a framework for writing your own.</b></p>
 
 <p align="center">
-  <a href="https://github.com/OpenGP5/OpenGP5/releases"><img alt="Version 1.0.0" src="https://img.shields.io/badge/version-1.0.0-3cc0c1?style=flat-square"></a>
+  <a href="https://github.com/OpenGP5/OpenGP5/releases"><img alt="Version 1.2.0" src="https://img.shields.io/badge/version-1.2.0-3cc0c1?style=flat-square"></a>
   <img alt="Builds on macOS, Linux and Windows" src="https://img.shields.io/badge/builds%20on-macOS%20%7C%20Linux%20%7C%20Windows-5b6b7b?style=flat-square">
   <a href="LICENSE"><img alt="Licence: MIT" src="https://img.shields.io/badge/licence-MIT-3ee8b5?style=flat-square"></a>
 </p>

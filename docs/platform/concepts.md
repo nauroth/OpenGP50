@@ -59,7 +59,7 @@ Declare each setting as a **parameter** in `params.h`. The platform can then:
 
 Launchpad builds its Live editor from this list. See [Parameters and presets](params.md).
 
-## Sound on both chips: the audio link
+## The audio link
 
 The **audio link** exchanges 32-bit words after each audio block.
 Send guitar samples to the control chip, process them there, then read the result on the DSP.

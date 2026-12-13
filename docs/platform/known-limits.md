@@ -21,12 +21,36 @@ Read [J7 recovery](j7-recovery.md) before starting.
 A pedal that a stalled flash leaves starting in update mode can run again without J7:
 [Pedal stuck in update mode](j7-recovery.md#pedal-stuck-in-update-mode) (`gp5tool.py unstick`, over USB).
 
+### Windows 11: error code 01
+
+A flash may stop with **stopped acknowledging at the erase ... (error code 01)** before anything is written. This is
+not the DSP fault above: a pedal with that fault gives **no answer**. Error 01 means the pedal received a damaged
+message.
+
+The likely cause is Windows 11. Since updates in early 2026 (KB5074105, KB5077181), Windows may split a long MIDI
+message over several USB packets. The pedal's loader reads each packet as a whole message, so it refuses the pieces.
+Valeton Suite can fail the same way. Microsoft tracks this in
+[microsoft/MIDI #944](https://github.com/microsoft/MIDI/issues/944), where many people with Valeton pedals fixed it by changing the
+driver:
+
+1. Connect the pedal and open **Device Manager**.
+2. Under **Sound, video and game controllers**, right-click the GP-5's MIDI entry and choose **Update driver**.
+3. Choose **Browse my computer for drivers**, then **Let me pick from a list of available drivers on my computer**.
+4. Choose **USB Audio Device** instead of **UsbMidi2-ACX**. If it isn't listed, clear **Show compatible hardware**.
+5. Put the pedal in update mode (hold the foot switch and PARA while you plug it in) and check its entry again.
+   Windows may list the pedal separately in update mode.
+6. Flash again.
+
+Windows may go back to the other driver after an update. Flashing from a Mac, Linux or Windows 10 avoids the problem.
+OpenGP5 has not yet tested these steps on a GP-5; [report](https://github.com/OpenGP5/OpenGP5/issues) how they went.
+
 ### Other flash and backup limits
 
 - **USB recovery has limits.** The factory loader survives a USB update, but the DSP fault above can still block a flash.
 - **Use the OpenGP5 tools to go back.** Valeton Suite can fail when returning from OpenGP5.
   Use Launchpad, the web flasher or `gp5tool.py`.
-- **Launchpad cannot back up Valeton SnapTones or user IRs.** Export them in Valeton Suite before switching.
+- **Valeton SnapTones and user IRs are backed up only from OpenGP5 1.2 or later.** Valeton's firmware can't send them
+  back, so Launchpad reads them while a firmware on OpenGP5 1.2 runs. Installing Valeton's firmware again clears them.
   Launchpad can save the 100 presets. Global settings stay on the pedal.
 - **The macOS MIDI service may not be ready.** For an `RtMidi -304` error before any data has been sent,
   the tools try up to three times. If a send has started, they stop and report the error instead of starting over.

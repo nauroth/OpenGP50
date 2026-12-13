@@ -34,7 +34,7 @@ Download the file for your computer from
 |---|---|
 | macOS, Apple silicon | `OpenGP5 Launchpad-…-arm64.dmg` |
 | macOS, Intel | `OpenGP5 Launchpad-….dmg` |
-| Windows | `OpenGP5 Launchpad Setup … x64.exe`, or the x64 / ARM64 Windows ZIP |
+| Windows | `OpenGP5 Launchpad Setup … x64.exe` to install; from 0.6, `OpenGP5 Launchpad … portable x64.exe` to run without installing; or the x64 / ARM64 Windows ZIP |
 | Linux | An `.AppImage` or `.deb`; choose `x86_64` / `amd64` for most PCs, or `arm64` for ARM |
 
 Your system may warn you because the app has no code signature.
@@ -48,7 +48,8 @@ Use these steps to open it:
   ```
 
 - **Windows:** run the setup file. On **Windows protected your PC**, click **More info**, then **Run anyway**.
-  If you chose a ZIP file, unzip it before you open the app.
+  The portable `.exe` runs as it is, from any folder or a USB stick; it opens a little slower because it unpacks
+  itself each time. If you chose a ZIP file, unzip it and open the app inside; that also runs without installing.
 - **Linux, AppImage:** open a terminal in the download folder. Run `chmod +x` with the file's name, then open the file.
   For example, `chmod +x "OpenGP5 Launchpad-<version>.AppImage"`; replace the name with your download's name.
 - **Linux, Debian package:** open the `.deb` with your package installer, then install it.

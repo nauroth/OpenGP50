@@ -98,7 +98,7 @@ static void play_packet(unsigned ep)             /* a playback packet arrived (U
     p_head = h + n;
 }
 
-static inline __attribute__((always_inline)) int16_t sat16(int32_t v) { return v > 32767 ? 32767 : v < -32768 ? -32768 : (int16_t)v; }
+typedef char rs_taps_are_16[RS_TAPS == 16u ? 1 : -1];  /* play_block's taps are written out for 16 */
 
 /* (built for speed: -Os made the filter's loops slow) */
 /* 64 frames at the DSP's rate into out[] (the link's handler, once a block). t0: the cycle counter when the block's
@@ -127,38 +127,44 @@ __attribute__((optimize("O2"))) static void play_block(int32_t *out, uint32_t t0
         p_adj = 0; p_sum = 0;
         return;
     }
-    /* The frames this block reads (the filter's reach around 64 outputs, at most one frame of drift), unpacked once into
-     * left / right arrays: the filter loops then run on plain arrays (4.9 % of a block when every tap read the ring
-     * and unpacked its frame, on the pedal 2026-11-23). */
-    {   /* each channel twice: from the first frame, and from the second, so a pair of samples starting at any
-         * frame is one aligned word: the DSP extension's kmada multiplies two pairs and adds both products */
-        static LOWRAM int16_t xl[2][WIN + 1] __attribute__((aligned(4))), xr[2][WIN + 1] __attribute__((aligned(4)));
+    /* The frames this block reads (the filter's reach around 64 outputs, at most one frame of drift), unpacked once:
+     * each frame paired with the next, per channel (pl[o] = left[o] | left[o + 1] << 16), so the taps at any output are
+     * aligned words for the DSP extension's kmada (two products and their sum). (4.9 % of a block when every tap read
+     * the ring and unpacked its frame, 2026-11-23; 11,200 cycles with two halfword copies per channel; 6,500 now,
+     * the same output bit for bit, 2026-12-08: work/link-stress.) */
+    {
+        static LOWRAM uint32_t pl[WIN], pr[WIN];
+        const uint64_t step4 = (uint64_t)((int64_t)0x100000000LL + p_adj) * CHUNK;   /* four steps at once: the same sum */
         const uint32_t s = n - (HALF - 1u);
-        for (j = 0; j < WIN; j++) {
-            uint32_t x = pring[(s + j) & (RING - 1u)];
-            xl[0][j] = (int16_t)x; xr[0][j] = (int16_t)(x >> 16);
-            if (j) { xl[1][j - 1] = (int16_t)x; xr[1][j - 1] = (int16_t)(x >> 16); }
+        uint32_t x0 = pring[s & (RING - 1u)];
+        for (j = 0; j < WIN - 1u; j++) {
+            const uint32_t x1 = pring[(s + j + 1u) & (RING - 1u)];
+            pl[j] = __nds32__pkbb16(x1, x0);
+            pr[j] = (x0 >> 16) | (x1 & 0xFFFF0000u);
+            x0 = x1;
         }
         for (i = 0; i < GP5_BLOCK; i += CHUNK) {
-            uint32_t f = (uint32_t)p_pos, p = f >> (32u - RS_PHASE_BITS), mu = (f >> (16u - RS_PHASE_BITS)) & 0xFFFFu, k;
-            uint32_t c[RS_TAPS / 2];                 /* coefficient pairs, low half first */
-            const int16_t *a = rs_table[p], *b = rs_table[p + 1u];
-            for (j = 0; j < RS_TAPS / 2; j++) {
-                int32_t c0 = a[2 * j] + (((int32_t)b[2 * j] - a[2 * j]) * (int32_t)mu >> 16);
-                int32_t c1 = a[2 * j + 1] + (((int32_t)b[2 * j + 1] - a[2 * j + 1]) * (int32_t)mu >> 16);
-                c[j] = (uint32_t)(uint16_t)c0 | (uint32_t)c1 << 16;
-            }
             /* the chunk keeps its first position's phase and steps whole frames: the phase moves less than 0.1 % of a
              * frame within it. (Taking the position afresh each time jumped a frame when its fraction wrapped.) */
-            const uint32_t n0 = (uint32_t)(p_pos >> 32) - n;
-            for (k = 0; k < CHUNK; k++) {
-                const uint32_t o = n0 + k, h = o & 1u;
-                const uint32_t *pl = (const uint32_t *)&xl[h][o - h], *pr = (const uint32_t *)&xr[h][o - h];
-                int32_t l = 16384, r = 16384;
-                for (j = 0; j < RS_TAPS / 2; j++) { l = __nds32__kmada(l, c[j], pl[j]); r = __nds32__kmada(r, c[j], pr[j]); }
-                out[i + k] = (int32_t)((uint16_t)sat16(l >> 15) | (uint32_t)(uint16_t)sat16(r >> 15) << 16);
-                p_pos += (uint64_t)((int64_t)0x100000000LL + p_adj);
+            const uint32_t f = (uint32_t)p_pos, p = f >> (32u - RS_PHASE_BITS);
+            const int32_t mu = (int32_t)((f >> (16u - RS_PHASE_BITS)) & 0xFFFFu);
+            const uint32_t *a = (const uint32_t *)rs_table[p], *b = (const uint32_t *)rs_table[p + 1u];
+            const uint32_t *L = pl + ((uint32_t)(p_pos >> 32) - n), *R = pr + ((uint32_t)(p_pos >> 32) - n);
+            uint32_t c[RS_TAPS / 2], k;
+            /* the coefficients between two phases, a pair at a time: a + ((b - a) * mu >> 16) in each 16-bit lane
+             * (b - a is at most 581, so the lanes can't overflow) */
+            for (j = 0; j < RS_TAPS / 2; j++) {
+                const uint32_t A = a[j], d = __nds32__sub16(b[j], A);
+                c[j] = __nds32__add16(A, __nds32__pkbb16((uint32_t)__nds32__smmwt(mu, d), (uint32_t)__nds32__smmwb(mu, d)));
             }
+            for (k = 0; k < CHUNK; k++, L++, R++) {
+                int32_t l = 16384, r = 16384;
+#define TAP(t) l = __nds32__kmada(l, c[t], L[2 * (t)]); r = __nds32__kmada(r, c[t], R[2 * (t)])
+                TAP(0); TAP(1); TAP(2); TAP(3); TAP(4); TAP(5); TAP(6); TAP(7);
+#undef TAP
+                out[i + k] = (int32_t)__nds32__pkbb16((uint32_t)__nds32__sclip32(r >> 15, 15), (uint32_t)__nds32__sclip32(l >> 15, 15));
+            }
+            p_pos += step4;
         }
     }
     n = (uint32_t)(p_pos >> 32);

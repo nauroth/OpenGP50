@@ -13,12 +13,15 @@ run() {   # name, command...
 CC="cc -std=c99 -Wall -Wno-unused-function"
 run "store (power cuts, two sectors)" sh -c "$CC -I platform/nds32 platform/nds32/test/store_test.c -o $T/store && $T/store"
 run "storage claim"                   sh -c "$CC -I platform/nds32 platform/nds32/test/claim_test.c -o $T/claim && $T/claim"
+run "tuner (pitch, 44.1 kHz)"        sh -c "$CC -I platform/nds32/test/include -I platform/nds32 -I platform/dsp -DGP5_TUNER platform/nds32/test/tuner_test.c -lm -o $T/tuner && $T/tuner"
+run "tuner (pitch, 48 kHz)"          sh -c "$CC -DGP5_SAMPLE_RATE=48000u -I platform/nds32/test/include -I platform/nds32 -I platform/dsp -DGP5_TUNER platform/nds32/test/tuner_test.c -lm -o $T/tuner48 && $T/tuner48"
 run "log"                             sh -c "$CC -I platform/nds32/test/include -I platform/nds32 -I platform/dsp platform/nds32/test/log_test.c -o $T/log && $T/log"
 run "printf (gp5_fmt)"                sh -c "$CC -I platform/dsp platform/dsp/test/fmt_test.c -o $T/fmt && $T/fmt"
 run "parameters and presets"          platform/nds32/test/params_test.sh
 run "UI kit"                          platform/nds32/test/ui_test.sh
 run "USB audio (clocks, resampler)"   platform/nds32/test/usb_audio_test.sh
 run "manifest"                        python3 tools/test_manifest.py
+run "stack checks (both processors)"  python3 tools/test_stack_check.py
 run "gp5tool"                         python3 tools/test_gp5tool.py
 run "J7 nudge (simulated DSP)"        python3 tools/test_j7_nudge.py
 run "maths (gp5_math)"                python3 tools/test_gp5_math.py

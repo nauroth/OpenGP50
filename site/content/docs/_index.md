@@ -31,7 +31,7 @@ The [tremolo](firmwares/tremolo/) makes the volume rise and fall. Only one firmw
 **Launchpad** is the desktop app. Use it to flash firmware, load captures and edit presets as you play.
 It also loads cabinet impulse responses (cab IRs): files that add a speaker cabinet's sound.
 Its [backups](launchpad/backups/) save the data each supported firmware exposes. With Valeton's firmware,
-a backup holds the 100 presets; export SnapTones and user IRs in Valeton Suite.
+a backup holds the 100 presets. A backup made on OpenGP5 1.2 or later also holds SnapTones and user IRs.
 
 **The web flasher** installs firmware from Chrome, Edge or Opera on a computer. You do not need to install an app.
 
@@ -39,5 +39,5 @@ a backup holds the 100 presets; export SnapTones and user IRs in Valeton Suite.
 controls and storage. Your code defines the sound and interface.
 
 > [!NOTE]
-> These docs target **platform 1.0.0**. Its API, the set of functions and commands firmware can use, doesn't change
+> These docs target **platform 1.2.0**. Its API, the set of functions and commands firmware can use, doesn't change
 > in a way that breaks a firmware for all of 1.x. See [Beta testing](help/beta-testing/) to report how your pedal works.

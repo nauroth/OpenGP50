@@ -22,10 +22,12 @@ FIELDS = {"id": str, "name": str, "version": str, "author": str, "url": str, "li
           "usb_audio": (bool, dict), "boards": list}
 BOARDS = ("gp5", "gp50")                                 # OpenGP50: the boards platform/nds32/board/ can build for
 REQUIRED = ("id", "name", "version")
-AUDIO = {"sample_rate": (44100, 48000), "link_words": None, "link_early": (False, True), "link": (False, True)}
+AUDIO = {"sample_rate": (44100, 48000), "link_words": None, "link_early": (False, True), "link": (False, True),
+         "commands_in_ram": (False, True)}
 CONTROL = {"mhz": (288, 320)}
 LINK_WORDS_MAX = 264                                     # the most measured to run reliably (48 kHz, 2026-11-16)
 USB_WORDS = 64                                           # USB audio's share of the link per direction (64 frames, stereo 16-bit)
+TUNER_WORDS = 32                                         # the tuner's share while it is shown (platform/nds32/gp5_tuner.h)
 USB_FW_MAX = LINK_WORDS_MAX - USB_WORDS                  # a firmware's own words in a direction the platform shares: 200
 RECORD_FROM = ("dsp", "control")
 
@@ -144,12 +146,19 @@ def flags(m, folder=None):
         if a.get("link_early"):
             f.append("-DGP5_LINK_EARLY")
         f.append(f'-DGP5_LINK_WORDS={a.get("link_words", 128)}u')
+    if a.get("commands_in_ram"):
+        f.append("-DGP5_COMMANDS_IN_RAM")             # 1.2: the DSP's command path from code RAM (responder.c)
     u = m.get("usb_audio", False)
     if u:
         w = a.get("link_words", 128) if a["link"] else 0
         play_at = min(w, USB_FW_MAX)                  # after the firmware's words; never past 200 (264 - 64)
         f += ["-DGP5_USB_AUDIO", f"-DGP5_LINK_TOTAL={max(w, play_at + USB_WORDS)}u", f"-DGP5_USB_PLAY_AT={play_at}u"]
         f.append(f"-DGP5_USB_REC_AT={w}u" if u["record_from"] == "dsp" else "-DGP5_USB_RECORD_CONTROL")
+    # The tuner (1.1, gp5_tuner.c) takes the link's first 32 words while it is shown: there when the link has them
+    total = (max(a.get("link_words", 128) if a["link"] else 0, min(a.get("link_words", 128) if a["link"] else 0, USB_FW_MAX) + USB_WORDS)
+             if u else (a.get("link_words", 128) if a["link"] else 0))
+    if total >= TUNER_WORDS:
+        f.append("-DGP5_TUNER")
     if m["presets"]:
         f.append(f'-DGP5_PRESETS={m["presets"]}u')
     if m.get("bluetooth"):

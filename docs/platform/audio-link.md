@@ -1,4 +1,4 @@
-# Sound on both chips: the audio link
+# The audio link
 
 The **audio link** exchanges 32-bit words between the two chips after each audio block.
 A word is one 32-bit value. Send guitar samples to the control chip, process them there,
@@ -83,6 +83,13 @@ Try it: `python3 tools/simulate.py <folder>`. The simulator runs the link with t
   The exchange starts at the start of each block using the previous block's output.
   Define `static void fw_link_early(const int32_t *in, int32_t *out)` on the DSP.
   The platform calls it before the exchange, so it can put new input into `out`. NAM Loader uses this path.
+- **`commands_in_ram` (1.2):** use this if your DSP firmware runs close to a full block and its code runs from flash.
+  Set `"audio": { "commands_in_ram": true }`. The DSP runs its code from flash through a small cache. Handling a
+  command (a parameter change, a turn of VOL) from flash pushes your audio code out of that cache, so the next block
+  runs several % slower and can come late. With this, the platform's command handling, `fw_command()` and
+  `fw_param()` run from the DSP's code RAM instead. It takes about 3.3 KB of `GP5_LARGE`. NAM Loader at 85 %: 31
+  late blocks per 100 commands without it, none with it. Don't call `fw_command()` or `fw_param()` from
+  `fw_process()` then: they run slower from code RAM.
 - **`on_block` must finish within a block** (1.45 ms; 1.33 ms at 48 kHz). It interrupts the main loop, so the longer it
   takes, the less time is left for the screen and USB. `gp5_link.py status` shows its share: keep the worst under
   about 85 %.
@@ -92,7 +99,7 @@ Try it: `python3 tools/simulate.py <folder>`. The simulator runs the link with t
   can cause it. If your data has state (a model's history, a sequence), put a counter in a word and check it on the
   other side, as NAM Loader and Dreamcatcher do.
 
-## Who does what: patterns that worked
+## Who does what
 
 | Firmware | DSP work | Control-processor work |
 |---|---|---|

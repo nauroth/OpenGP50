@@ -4,7 +4,7 @@
 
 **Can I go back to Valeton's firmware?** Yes. Follow [Recovery](../../GETTING-STARTED.md#recovery) to flash the full update.
 The pedal starts with **factory presets**. Restore a Launchpad backup to get your own presets back.
-Before leaving Valeton's firmware, export SnapTones and user IRs in Valeton Suite; Launchpad cannot back them up.
+SnapTones and user IRs survive OpenGP5 firmware, but Valeton's update clears them. Launchpad backs them up from a firmware on OpenGP5 1.2 or later and restores them on Valeton's firmware.
 
 **Can a flash leave the pedal unable to start?** A failed flash can stop the installed app from starting.
 The factory loader remains available for USB recovery. Some pedals also have a DSP update fault that blocks a new flash,

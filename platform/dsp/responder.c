@@ -47,6 +47,18 @@
 #define DSP_VERSION 0x01010006u /* "V106" */
 
 void resp_main(void) __attribute__((noreturn, used));
+/* (1.2, firmware.json "audio": {"commands_in_ram": true}) The command path runs from the code-RAM block, not from
+ * flash: run from flash, it goes through the same small fetch cache as the firmware's audio code and pushes that out,
+ * so the next audio block runs several % slower and can come late (NAM Loader at 85 %: ~1 late block per 3 commands,
+ * dozens while VOL turned; 0 from code RAM, and the worst block 94 % -> 86 %, 2026-12-11). Commands are rare, so their
+ * own speed doesn't matter. It takes about 3.3 KB of GP5_LARGE, so a firmware asks for it (the 1.x budget promises
+ * 1.0 firmwares that room). The audio code itself stays in flash: from code RAM, where the GP5_LARGE buffers share
+ * its bus, NAM's model ran over 100 % */
+#if defined(__arm__) && !defined(GP5_HOST) && defined(GP5_COMMANDS_IN_RAM)
+#define CMD_RAM __attribute__((section(".code_ram"), noinline))
+#else
+#define CMD_RAM
+#endif
 
 /* No C library: GCC lowers struct copies and zero-init to these calls. volatile pointers stop GCC
  * from turning the loops back into calls to themselves. */
@@ -69,14 +81,17 @@ void *memmove(void *d, const void *s, unsigned int n) {
 void default_handler(void) __attribute__((noreturn));
 
 /* Start-up: stack, floating-point unit on (full access for both privilege levels), then the C variables:
- * .data copied from flash, .bss and the GP5_LARGE buffers zeroed (link.ld). */
+ * .data copied from flash, .bss and the GP5_LARGE buffers zeroed, GP5_CODE_RAM code copied from flash (link.ld). */
 extern uint32_t __data_start[], __data_end[], __data_load[], __bss_start[], __bss_end[], __large_start[], __large_end[];
+extern uint32_t __code_ram_start[], __code_ram_end[], __code_ram_load[];
 static void __attribute__((noreturn, used)) c_start(void) {
     uint32_t *d = __data_start;
     const uint32_t *s = __data_load;
     while (d < __data_end) *d++ = *s++;
     for (d = __bss_start; d < __bss_end; ) *d++ = 0;
     for (d = __large_start; d < __large_end; ) *d++ = 0;
+    for (d = __code_ram_start, s = __code_ram_load; d < __code_ram_end; ) *d++ = *s++;
+    __asm volatile("dsb\n" "isb\n" ::: "memory");
     resp_main();
 }
 
@@ -92,7 +107,7 @@ __attribute__((naked, noreturn)) void reset_handler(void) {
                    "b c_start\n");
 }
 
-static uint8_t crc8(const uint8_t *p, uint32_t n) {
+CMD_RAM static uint8_t crc8(const uint8_t *p, uint32_t n) {
     uint8_t c = 0;
     while (n--) {
         c ^= *p++;
@@ -127,7 +142,7 @@ static void uart_put(uint8_t b) {
 static void send_frame(const uint8_t *payload, uint32_t n);
 #include "gp5_fmt.h"
 #include <stdarg.h>
-static void gp5_log(const char *fmt, ...) {         /* gp5_dsp.h: a log line as frame 0x4F10 [cmd][len][text] */
+CMD_RAM static void gp5_log(const char *fmt, ...) {         /* gp5_dsp.h: a log line as frame 0x4F10 [cmd][len][text] */
     uint8_t f[4 + 101];
     va_list ap;
     unsigned n;
@@ -137,7 +152,7 @@ static void gp5_log(const char *fmt, ...) {         /* gp5_dsp.h: a log line as 
     f[0] = 0x10; f[1] = 0x4F; f[2] = (uint8_t)(4 + n); f[3] = 0;
     send_frame(f, 4 + n);
 }
-static void send_frame(const uint8_t *payload, uint32_t n) {
+CMD_RAM static void send_frame(const uint8_t *payload, uint32_t n) {
     uint32_t len = n + 4u;
     uart_put(crc8(payload, n));
     uart_put((uint8_t)len);
@@ -147,13 +162,13 @@ static void send_frame(const uint8_t *payload, uint32_t n) {
     ST[7]++;
 }
 
-static void send_ack(void) { /* stock 0x7b84(20): byte0 is a literal 1, not a CRC */
+CMD_RAM static void send_ack(void) { /* stock 0x7b84(20): byte0 is a literal 1, not a CRC */
     uart_put(0x01u); uart_put(0x04u); uart_put(0x00u); uart_put(0x14u);
     ST[9]++;
 }
 
 
-static void log_frame(uint32_t cmd, const uint8_t *args, uint32_t nargs) {
+CMD_RAM static void log_frame(uint32_t cmd, const uint8_t *args, uint32_t nargs) {
     uint32_t a = 0;
     for (uint32_t i = 0; i < 4 && i < nargs; i++) a |= (uint32_t)args[i] << (8 * i);
     uint32_t n = ST[4];
@@ -181,7 +196,7 @@ static void log_frame(uint32_t cmd, const uint8_t *args, uint32_t nargs) {
 /* Stock DSP-initiated status report (region c 0x7fac/0x8088): every 32 audio blocks (~43 ms) the
  * main loop sends cmd 0x4001 with 20 bytes from 0x20003bb4 (all zero when idle, per the live RAM
  * snapshot). Handler (4,1) sends the same frame on demand. */
-static void send_report(void) {
+CMD_RAM static void send_report(void) {
     static const uint8_t r[24] = {0x01, 0x40, 24, 0}; /* + 20 zero bytes (meters idle) */
     send_frame(r, sizeof r);
     ST[12]++;
@@ -191,13 +206,13 @@ static void send_report(void) {
  * exact stock bytes (stock_replies.h). Unknown (cmd, arg) -> the stock reply type for cmd. */
 #ifdef AUDIO_LEVEL
 /* IEEE-754 single bits -> Q16 gain, 0..65536 (1.0), no FPU use. */
-static uint32_t gain_q16(uint32_t f) {
+CMD_RAM static uint32_t gain_q16(uint32_t f) {
     uint32_t e = (f >> 23) & 0xFFu, m = (f & 0x7FFFFFu) | 0x800000u;
     if ((f >> 31) || e < 110u) return 0;         /* negative, or below 2^-17 */
     if (e >= 127u) return 65536u;                /* 1.0 or more */
     return m >> (134u - e);                      /* m * 2^(e-150) * 2^16 */
 }
-static uint32_t get32(const uint8_t *p) {
+CMD_RAM static uint32_t get32(const uint8_t *p) {
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 #endif
@@ -210,7 +225,7 @@ __attribute__((unused)) static uint32_t gp5_get32(const uint8_t *p) { return get
 #include "firmware.h"         /* firmwares/<name>/dsp/firmware.h, chosen by build.py --firmware */
 #endif
 
-static void handle(const uint8_t *p, uint32_t n) {
+CMD_RAM static void handle(const uint8_t *p, uint32_t n) {
     uint32_t cmd = (uint32_t)p[0] | ((uint32_t)p[1] << 8);
 #ifdef AUDIO_LEVEL
     /* Output level (docs/platform/protocols.md): 0x1000 globals +0x08, or
@@ -260,6 +275,12 @@ static void handle(const uint8_t *p, uint32_t n) {
 #endif
 #ifdef GP5_FIRMWARE
 #ifdef AUDIO_PASSTHROUGH
+#ifdef TUNER_ON
+    case 0x7F07:                      /* the tuner (1.1): [cmd][12][0 off, 1 tuning, 2 tuning with the dry guitar] */
+        if (n >= 8) { uint32_t v = get32(p + 4); tuner_want = v != 0; if (v) tuner_dry = v == 2; }
+        send_ack();
+        return;
+#endif
     case 0x7F05:                      /* the control processor is about to hand over to its loader: go quiet */
         dsp_quiet = 1;
 #ifdef AUDIO_SPI1
@@ -289,6 +310,30 @@ static void handle(const uint8_t *p, uint32_t n) {
         for (uint32_t i = 0; i < 20; i++) r[4 + i] = (uint8_t)(v[i / 4] >> (8 * (i % 4)));
         if (n >= 8 && get32(p + 4) == 1u) { ST[30] = 0; ST[31] = 0; }   /* [1]: start the worst and late counts again */
         send_frame(r, sizeof r);
+        break;
+    }
+#endif
+#if defined(GP5_FIRMWARE) && defined(AUDIO_LEVEL)
+    case 0x7F08:                      /* (1.2) the DSP's flash, read only: [cmd][12][addr u32][count u32, at most 88: the
+                                         control processor passes on 100 bytes]
+                                         -> [cmd][4 + count][bytes]. Valeton's firmware keeps its users' SnapTones
+                                         and IRs at 0x114000..0x1CEFFF, which no firmware update writes. */
+    case 0x7F09: {                    /* (1.2) which 4 KB sectors hold data: [cmd][12][addr u32][sectors u32, at most
+                                         88] -> [cmd][4 + sectors][1 = not erased, 0 = all FF] */
+        uint8_t r[4 + 88];
+        uint32_t a = n >= 12 ? get32(p + 4) : 0, k = n >= 12 ? get32(p + 8) : 0, span = cmd == 0x7F09 ? k * 4096u : k;
+        r[0] = (uint8_t)cmd; r[1] = 0x7F; r[2] = 4; r[3] = 0;
+        if (k && k <= 88u && a >= 0x4000u && a < 0x200000u && span <= 0x200000u - a && (cmd == 0x7F08 || !(a & 4095u))) {
+            for (uint32_t i = 0; i < k; i++) {
+                if (cmd == 0x7F08) { r[4 + i] = *(const volatile uint8_t *)(uintptr_t)(a + i); continue; }
+                const volatile uint32_t *w = (const volatile uint32_t *)(uintptr_t)(a + i * 4096u);
+                uint32_t all = 0xFFFFFFFFu;
+                for (uint32_t j = 0; j < 1024u && all == 0xFFFFFFFFu; j++) all &= w[j];
+                r[4 + i] = all != 0xFFFFFFFFu;
+            }
+            r[2] = (uint8_t)(4 + k);
+        }
+        send_frame(r, r[2]);
         break;
     }
 #endif

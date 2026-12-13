@@ -33,7 +33,9 @@ Other authors' builds carry the label *Not reviewed*. The file checks do not inc
 - **An update with the same firmware ID** keeps its storage. Read the release notes for changes to saved settings.
 - **A different firmware** starts with empty storage. Launchpad offers a [backup](../backups/) if it can read the installed build.
   It may erase the old data before the flash starts.
-- **Leaving Valeton's firmware:** export SnapTones and user IRs in Valeton Suite. Launchpad can back up the 100 presets.
-- **Going back to Valeton:** the pedal starts with factory presets. Load your preset backup, then import the files you exported.
+- **Leaving Valeton's firmware:** Launchpad backs up the 100 presets. SnapTones and user IRs stay on the pedal while
+  OpenGP5 firmware runs.
+- **Going back to Valeton:** the pedal starts with factory presets. Installing it clears SnapTones and user IRs.
+  Back them up from a firmware on OpenGP5 1.2 or later before you go back, then restore that backup on Valeton's firmware.
 
 If a flash fails, see [Recovery](../../get-started/recovery/).

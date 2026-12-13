@@ -28,3 +28,12 @@ The tools check the file's size, checksum and built-in details against its listi
 Other authors' builds carry *Not reviewed*. This means the file checks do not include a review of its code.
 
 To write an effect, start with [Build a firmware](../platform/).
+
+## Other GP-5 firmware
+
+Other projects make their own firmware for the GP-5. They aren't in OpenGP5's catalog, so install them with their own
+tools and guides, and read their notes on backups and recovery first. OpenGP5 doesn't review them.
+
+| Firmware | What it does |
+|---|---|
+| **[Frost](https://github.com/freelender/frost-gp5)** | Built on an earlier OpenGP5. A multi-effects firmware: a nine-slot chain of effects and amps, NAM-based capture models, cab IRs, presets and setlists, with a browser editor (preview releases) |

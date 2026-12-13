@@ -30,8 +30,9 @@ Launchpad may clear the data before it writes the new firmware, so a failed flas
 
 - **On OpenGP5:** use [Launchpad's Backups page](../../launchpad/backups/) to save the installed build's
   presets, settings and files. The app also offers a backup when you switch, if it can read the pedal.
-- **On Valeton's firmware:** Launchpad can save the 100 presets. Export SnapTones and user IRs in Valeton Suite;
-  Launchpad cannot back them up. Global settings stay on the pedal.
+- **On Valeton's firmware:** Launchpad can save the 100 presets. SnapTones, user IRs and global settings stay on
+  the pedal when you install OpenGP5 firmware. Installing Valeton's firmware again clears SnapTones and user IRs, so
+  back them up first from a firmware on OpenGP5 1.2 or later.
 
 An update with the same firmware ID keeps its storage. Check the release notes for any changes to saved settings.
 A renamed setting, for example, may return to its default.

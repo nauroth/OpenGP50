@@ -14,9 +14,10 @@ ACK, NAK = bytes([0x14, 0x08, 0x00]), bytes([0x14, 0x08, 0x01])
 class FakePedal:
     """Ports + loader protocol as observed on the test unit."""
 
-    def __init__(self, mode=MODE_STOCK, nak_every=0, stall_begin=False, die_at=None, stay_in_loader=False, mute=False,
+    def __init__(self, mode=MODE_STOCK, nak_every=0, stall_begin=False, nak_begin=False, die_at=None, stay_in_loader=False, mute=False,
                  after=None, silent_queries=0):
         self.mode, self.nak_every, self.stall_begin, self.die_at = mode, nak_every, stall_begin, die_at
+        self.nak_begin = nak_begin
         self.stay_in_loader, self.mute, self.after = stay_in_loader, mute, after
         self.silent_queries = silent_queries
         self.present = True
@@ -57,6 +58,7 @@ class FakePedal:
             if pl == b"\x11\x60": return [ACK]
             if pl[:2] == b"\x11\x61":
                 if self.stall_begin: return []
+                if self.nak_begin: return [NAK]
                 count, length = struct.unpack_from("<II", pl, 6)
                 self.cur = dict(type=pl[2], count=count, length=length, buf=bytearray(), next=0)
                 return [ACK]
@@ -288,7 +290,16 @@ class FlashRuns(unittest.TestCase):
     def test_stall_at_erase_reports_nothing_written(self):
         p = FakePedal(MODE_LOADER, stall_begin=True)
         with self.assertRaises(Problem) as c: self.run_flash(p)
-        self.assertIn("Nothing was written", str(c.exception))
+        self.assertIn("Nothing was written", str(c.exception)); self.assertIn("updater is stalling", str(c.exception))
+        self.assertNotIn("Windows", str(c.exception))
+        self.assertEqual(p.written, {}); self.assertFalse(p.ended)
+
+    def test_refused_erase_is_not_called_a_stall(self):
+        """Error 01 = the loader got the message damaged (Windows 11 splits it): not the DSP updater's fault."""
+        p = FakePedal(MODE_LOADER, nak_begin=True)
+        with self.assertRaises(Problem) as c: self.run_flash(p)
+        self.assertIn("error code 01", str(c.exception)); self.assertIn("Windows 11", str(c.exception))
+        self.assertNotIn("stalling", str(c.exception))
         self.assertEqual(p.written, {}); self.assertFalse(p.ended)
 
     def test_dying_mid_section_reports_incomplete_and_never_ends_image(self):

@@ -23,20 +23,27 @@ check(m["audio"] == {"sample_rate": 44100, "link": False} and m["control"] == {"
       and m["usb_audio"] is False, "defaults (no platform given: USB audio off)")
 mu = M.load(with_json(dict(base, usb_audio=True)))
 check(M.flags(mu) == ["-DGP5_API1", '-DGP5_FW_ID="my-delay"', "-DGP5_SAMPLE_RATE=44100u", "-DGP5_CTL_MHZ=288u", "-DGP5_USB_AUDIO",
-                     "-DGP5_LINK_TOTAL=64u", "-DGP5_USB_PLAY_AT=0u", "-DGP5_USB_REC_AT=0u"], "flags, no link: USB audio's own")
+                     "-DGP5_LINK_TOTAL=64u", "-DGP5_USB_PLAY_AT=0u", "-DGP5_USB_REC_AT=0u", "-DGP5_TUNER"], "flags, no link: USB audio's own")
 m0 = M.load(with_json(dict(base, usb_audio=False)))
 check(M.flags(m0) == ["-DGP5_API1", '-DGP5_FW_ID="my-delay"', "-DGP5_SAMPLE_RATE=44100u", "-DGP5_CTL_MHZ=288u"], "flags, no USB audio")
 m2 = M.load(with_json(dict(base, audio={"sample_rate": 48000, "link_words": 264, "link_early": True}, control={"mhz": 320}, presets=8,
                            usb_audio=False)))
 check(M.flags(m2) == ["-DGP5_API1", '-DGP5_FW_ID="my-delay"', "-DGP5_SAMPLE_RATE=48000u", "-DGP5_CTL_MHZ=320u", "-DGP5_AUDIO_LINK",
-                      "-DGP5_LINK_EARLY", "-DGP5_LINK_WORDS=264u", "-DGP5_PRESETS=8u"], "flags, link + presets")
+                      "-DGP5_LINK_EARLY", "-DGP5_LINK_WORDS=264u", "-DGP5_TUNER", "-DGP5_PRESETS=8u"], "flags, link + presets")
 m3 = M.load(with_json(dict(base, audio={"link_words": 136}, usb_audio=True)))
 check(M.flags(m3)[4:] == ["-DGP5_AUDIO_LINK", "-DGP5_LINK_WORDS=136u", "-DGP5_USB_AUDIO", "-DGP5_LINK_TOTAL=200u",
-                          "-DGP5_USB_PLAY_AT=136u", "-DGP5_USB_REC_AT=136u"], "flags, link + USB audio from the DSP")
+                          "-DGP5_USB_PLAY_AT=136u", "-DGP5_USB_REC_AT=136u", "-DGP5_TUNER"], "flags, link + USB audio from the DSP")
 m4 = M.load(with_json(dict(base, audio={"link_words": 248}, usb_audio={"record_from": "control"})))
 check(M.flags(m4)[4:] == ["-DGP5_AUDIO_LINK", "-DGP5_LINK_WORDS=248u", "-DGP5_USB_AUDIO", "-DGP5_LINK_TOTAL=264u",
-                          "-DGP5_USB_PLAY_AT=200u", "-DGP5_USB_RECORD_CONTROL"], "flags, USB audio recorded on the control processor")
+                          "-DGP5_USB_PLAY_AT=200u", "-DGP5_USB_RECORD_CONTROL", "-DGP5_TUNER"], "flags, USB audio recorded on the control processor")
+# the tuner (1.1) needs 32 link words: not with a link of 24 and no USB audio
+m5 = M.load(with_json(dict(base, audio={"link_words": 24}, usb_audio=False)))
+check("-DGP5_TUNER" not in M.flags(m5) and "-DGP5_TUNER" in M.flags(M.load(with_json(dict(base, audio={"link_words": 32}, usb_audio=False)))),
+      "the tuner: from 32 link words")
 bad(dict(base, audio={"link_words": 208}, usb_audio=True), "USB audio from the DSP with more than 200 words")
+# 1.2: the DSP's command path from code RAM, only when asked for (it takes GP5_LARGE that 1.0 firmwares were promised)
+check("-DGP5_COMMANDS_IN_RAM" in M.flags(M.load(with_json(dict(base, audio={"commands_in_ram": True}, usb_audio=False))))
+      and "-DGP5_COMMANDS_IN_RAM" not in M.flags(m2), "commands_in_ram: only when asked for")
 # USB audio's default (decided 2026-11-24): on for firmwares written for platform 1.0 or later, off for older ones
 m8 = M.load(with_json(dict(base, platform="0.8", audio={"link_words": 264})))
 check(m8["usb_audio"] is False, "a 0.8 firmware with 264 link words still builds, without USB audio (NAM Loader 1.3.1)")

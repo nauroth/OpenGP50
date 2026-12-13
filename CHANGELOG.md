@@ -7,12 +7,118 @@ Each entry says what changed in that release. Use the current guides to set up t
 
 ## Unreleased
 
+### Fixed
+
+- **A flash stopped by error code 01 no longer blames the DSP updater fault.** 01 means the pedal's loader received a
+  damaged message, most likely because Windows 11 split it. `gp5tool.py` and the web flasher now say so and link to the
+  driver change that helps ([Known limits](https://opengp5.github.io/docs/platform/known-limits/#windows-11-error-code-01)). A pedal with
+  the DSP fault gives no answer instead.
+
+## 1.2.0: the tuner reads a bass, and a firmware can keep playing while it shows
+
+Platform 1.2.0. Firmwares written for 1.0 and 1.1 build unchanged.
+
 ### Added
+
+- **The tuner can let the firmware keep playing.** With `gp5_tuner_sound(GP5_TUNER_FIRMWARE)` the firmware's sound
+  goes on while the tuner is shown, and its `on_block()` hands the guitar to the tuner with `gp5_tuner_listen()`. A
+  bypass can then have its own gate, EQ and levels (NAM Loader 1.6).
+- **The tuner shows whether you hear anything**: MUTE or THRU under its name. **Turning PARA in the tuner** calls the
+  firmware's new, optional `fw_tuner_turn()`, so it can switch the sound on and off from the pedal (NAM Loader 1.6
+  does). Firmwares without it: turning PARA there does nothing, as before. A firmware that keeps playing mutes with
+  `gp5_tuner_sound(GP5_TUNER_FIRMWARE_MUTED)` and fades its own sound: no hand-over between the processors, so no
+  click. The tuner's title is no longer cut at its R.
+- **The load report (`7E 14`, `gp5_link.py status`) also gives the whole link handler**, the firmware's part plus
+  USB audio and the tuner, and USB audio's own part: last block and worst. Older tools read the first 15 values as
+  before.
+- **The DSP's flash can be read over USB** (`0x7F08`, `0x7F09`; `tools/gp5_link.py dsp-flash-read`). Read only.
+  Launchpad uses it to back up Valeton's SnapTones and user IRs, which survive installing OpenGP5 firmware but not
+  Valeton's own update.
+
+### Fixed
+
+- **A busy DSP firmware could glitch when it got commands, such as a turn of VOL.** Handling a command ran from the
+  DSP's flash through the same small cache as the firmware's audio code and pushed that code out, so the next block
+  ran several % slower. NAM Loader at 85 % had about 1 late block for every 3 commands, dozens while VOL turned. A
+  firmware can now ask for its commands to be handled from the DSP's code RAM: `"audio": { "commands_in_ram": true }`
+  in firmware.json. NAM Loader 1.6.0 does: no late blocks after 300 commands or while VOL turned, and its worst block
+  went from 94 % to 86 %. It takes about 3.3 KB of `GP5_LARGE`, so it's not on by default (firmwares made for 1.0
+  keep the room they were promised). Running the audio code itself from code RAM doesn't help: there it shares a bus
+  with the `GP5_LARGE` buffers, and NAM Loader's model ran over 100 %.
+- **A busy DSP firmware could glitch depending on where its code happened to land.** The DSP runs its code from
+  flash through a small cache, and the per-block audio routine's timing depended on its position, which unrelated
+  changes shifted. NAM Loader 1.6.0 had about 70 late blocks a second (an occasional audible glitch) in one build
+  and none in another. The routine now always starts on a cache line (`audio_poll`), so the timing no longer
+  depends on the code before it. A firmware's own hot routine can do the same: `__attribute__((aligned(32)))`.
+  Don't line up every loop (`-falign-loops`): the padding runs inside nested loops, and it made NAM Loader 40 %
+  slower.
+- **The tuner couldn't read a bass.** The lowest note it looked for was 52 Hz, and 57 Hz in a firmware at 48 kHz,
+  so it missed a bass's low E (41 Hz), and at 48 kHz even a low A (55 Hz). It now reads from 27 Hz, below a
+  5-string bass's low B (31 Hz). It looks at the last 80 ms at a quarter of the sample rate for the period (a low B
+  needs that long), and again at half the rate for notes above about 375 Hz. A fading note no longer pulls the
+  reading flat: the screen stays within half a cent over a whole plucked note, low B to high E. It uses about 2 KB
+  more control RAM and no more time than 1.1 at its worst. Reported by matthiasb85.
+- **A stall in the control processor cost the audio link 2 frames.** When the link's interrupt came late (held for
+  more than about a block, by a heavy `on_block()` or interrupts held elsewhere), it re-armed the link in the middle
+  of the DSP's next exchange, which cut that one and the one after. It now waits for the gap between exchanges after
+  a late run too. Measured on the pedal with stalls of 1 to 3 blocks every 0.3 s: 50 to 60 frames lost in 15 s
+  before, 0 to 5 now, with either processor up to 95 % busy. The link's log ("audio link: frames lost") now also
+  says how long it waited and where it found the sync word.
+- **USB audio's playback resampler takes half the time**: about 6,600 cycles a block, was about 13,000 (1.4 % of a
+  block at 320 MHz). It uses the control processor's DSP instructions for the filter's coefficients and outputs, and
+  reads each frame pair once. The sound is the same, bit for bit.
+- **1.1.0's stack check stopped some firmwares written for 1.0 from building** (NAM Loader 1.4.0: its cab IR kept
+  1.6 KB of scratch on the stack, though its worst case fits). For a firmware written for 1.0 a function over 1 KB is
+  now a warning; it stops the build from `"platform": "1.1"` on. A worst case that doesn't fit the 4 KB stack still
+  stops every build.
+- The tuner's pitch test didn't build on Linux (`M_PI`), so `tools/test_all.sh` failed there.
+- **`j7_nudge.py check` said "Not the updater stall this fixes" when it couldn't find the saved vector table.** That
+  happened when `save` ran as one user and `check` as another (with `sudo`, whose home folder is different). It now
+  says this looks like the known stall, where it looked for the saved copy, and to run both as the same user or give
+  the file with `--table`. Reported by vzhestkov.
+
+## 1.1.0: a tuner in every firmware, saves without dropouts
+
+Platform 1.1.0. Set `"platform": "1.1"` in `firmware.json` to use the tuner. Firmwares written for 1.0 build
+unchanged.
+
+### Added
+
+- **A tuner in every firmware.** A firmware opens the platform's tuner from a control of its choosing
+  (`gp5_tuner_show()`; the tremolo uses a 0.8 s foot switch hold). It mutes the sound and shows the note, the cents
+  and a meter, and the LEDs turn green when the string is in tune. A press of the foot switch or PARA closes it.
+  `gp5_tuner_sound(1)` keeps the dry guitar playing while it's shown, for a bypass with a tuner.
+
+- **More places for DSP code.** `GP5_CODE_RAM` runs a function from the 122 KB block at 0x10000000 (copied there
+  at start-up): a test reverb and chorus ran about twice as fast there as from RAM, with no slow spikes.
+  `GP5_COLD` and `GP5_LARGE_LAST` put code and buffers that don't run every sample after everything else, so
+  adding them doesn't move the hot code (NAM Loader's model ran 17 % slower with a test effect placed ahead of it).
+  The start-up code is a few bytes longer, so every firmware's DSP code shifts slightly.
+
+- **A stack check in every build.** Each processor has a 4 KB stack, and overflowing it stops the pedal (the control
+  processor) or silently changes variables (the DSP). `build_firmware.sh` now stops when a function needs more than
+  1 KB of either stack, when a frame's size is unknown (alloca, variable-length arrays), or when the worst case
+  doesn't fit: on the control processor the deepest chain from `main()` plus each interrupt's on top (the firmware's
+  `on_block` inside the audio link's), on the DSP the deepest chain of calls. It names the function. Calls through
+  pointers other than `on_block` aren't followed. NAM Loader's cab IR needed a change to pass.
 
 - **J7 recovery with an ST-Link V2.** `j7_nudge.py --adapter st-link` works with the common ST-Link V2 stick and its
   clones: three wires, no resistor. The J7 guide has the wiring. Added and tried on a pedal by Gittalax.
 
 ### Fixed
+
+- **j7_nudge no longer hangs when OpenOCD stops answering.** It shows OpenOCD's last lines (for a report) and stops
+  at once instead of waiting on each clean-up step; the clean-up after a failure no longer hides the original error.
+  Reported by Guibbson (#17).
+
+- **Saving settings no longer stops the sound for a moment** (measured on a pedal: 70 saves, no gap). Writing the
+  flash held the control processor's interrupts for the whole write, so the audio link between the chips lost its step: a firmware
+  whose sound runs partly on the control processor dropped out for about 30 ms at every save. The platform
+  now pauses the flash's erase or write whenever an interrupt waits, lets it run, and resumes; an interrupt waits at
+  most about 140 us.
+- **Flash erases no longer stop the main loop**: the settings store's spare sector is erased ahead of time, half a
+  millisecond per main-loop pass, so a save never waits for an erase (measured on a pedal). Erases Launchpad asks for
+  still finish before the reply, with the audio running.
 
 - **J7 recovery on pedals whose stall spoils the debugger's reads.** On some pedals, during the stall, the
   debugger's reads of the DSP's vector table come back with one bit cleared, so `j7_nudge.py check` refused and

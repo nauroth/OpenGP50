@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """j7_nudge.py against a simulated stalled DSP (no OpenOCD, no pedal): it refuses anything but the known stall, and
 on the stall makes exactly the RAM changes it should. The vector table here is made up; its fingerprint is swapped in."""
-import hashlib, struct, sys, os, tempfile, unittest
+import contextlib, hashlib, io, struct, sys, os, tempfile, unittest
 sys.path.insert(0, os.path.dirname(__file__))
 import j7_nudge as j
 
@@ -86,6 +86,18 @@ class Test(unittest.TestCase):
     def test_damaged_read_without_a_saved_copy_is_refused(self):
         self.refused(lambda d: self.damage())
 
+    # vzhestkov (OpenGP5 #22): saved as one user, checked as root, whose home folder is another: check found no copy,
+    # said "Not the updater stall this fixes", and didn't say where it had looked
+    def test_damaged_read_without_a_copy_says_where_it_looked(self):
+        self.damage()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out): self.assertEqual(j.cmd_check(self.dsp, None, "/root/.opengp5/j7-vector-table.bin"), 1)
+        text = out.getvalue()
+        self.assertIn("looks like the known stall", text)
+        self.assertIn("/root/.opengp5/j7-vector-table.bin", text)
+        self.assertIn("--table", text)
+        self.assertNotIn("Not the updater stall", text)
+
     def test_damaged_read_with_the_saved_copy(self):
         self.damage()
         self.assertEqual(j.cmd_check(self.dsp, list(self.dsp.table)), 0)
@@ -131,6 +143,20 @@ class Test(unittest.TestCase):
         self.assertIn("0x0403 0x6010", j.openocd_cfg("esp-prog", 6666))
         msg = j.explain_failure("Error: open failed", "st-link")
         self.assertIn("SWCLK", msg); self.assertNotIn("AD0", msg)
+
+    def test_openocd_stops_answering(self):            # Guibbson, OpenGP5 #17: its own output is shown
+        import socket, tempfile
+        class Sock:
+            def sendall(self, b): pass
+            def recv(self, n): raise socket.timeout("timed out")
+        o = object.__new__(j.OpenOCD)
+        o.sock, o.hung = Sock(), False
+        o.log = tempfile.NamedTemporaryFile("w+", suffix=".log", delete=False)
+        o.log.write("Info : clock speed 100 kHz\nError: jtag status contains invalid mode value - communication failure\n"); o.log.flush()
+        with self.assertRaises(j.Problem) as e: o.read32(j.TABLE_COPY, j.TABLE_WORDS)
+        self.assertIn("stopped answering", str(e.exception)); self.assertIn("communication failure", str(e.exception))
+        with self.assertRaises(j.Problem): o.cmd("resume")         # (no more 10 s waits once it hung)
+        o.log.close(); os.unlink(o.log.name)
 
     def test_no_valeton_bytes(self):
         src = open(j.__file__).read()

@@ -20,6 +20,9 @@
   gp5_link.py flash-read <addr> <length> [out.bin]
                                    read the control processor's flash (below 2 MB; reading only) and say
                                    whether it is erased (all FF); with out.bin, save the bytes
+  gp5_link.py dsp-flash-read <addr> <length> [out.bin]
+                                   read the DSP's flash (OpenGP5 1.2; reading only), skipping erased 4 KB sectors
+                                   (saved as FF). Valeton's firmware keeps SnapTones and user IRs at 0x114000..0x1CEFFF
 
 Commands of the control processor's USB protocol (platform/nds32/proto.c), SysEx class 1:
   7E 00                      DSP version            -> 7E 00 <ok> <version u32 LE>
@@ -125,9 +128,35 @@ def flash_read(link, addr, length):
     return bytes(out)
 
 
+def dsp_flash_read(link, addr, length, progress=None):
+    """The DSP's flash (OpenGP5 1.2, DSP commands 0x7F09 / 0x7F08); erased sectors are not read but filled with FF."""
+    out = bytearray(b"\xff" * length)
+    first, last = addr & ~4095, (addr + length + 4095) & ~4095
+    used = []
+    for s in range(first, last, 88 * 4096):
+        k = min(88, (last - s) // 4096)
+        r = raw(link, struct.pack("<HHII", 0x7F09, 12, s, k))
+        if not r or r[0] != 1 or len(r[1]) != 4 + k: sys.exit("no answer to the DSP flash map (needs OpenGP5 1.2)")
+        used += [s + i * 4096 for i in range(k) if r[1][4 + i]]
+    todo = [(max(s, addr), min(s + 4096, addr + length)) for s in used]
+    total, done = sum(b - a for a, b in todo), 0
+    for a0, a1 in todo:
+        a = a0
+        while a < a1:
+            n = min(88, a1 - a)
+            for _ in range(3):                  # a reply now and then goes missing on the link: ask again (as Launchpad does)
+                r = raw(link, struct.pack("<HHII", 0x7F08, 12, a, n))
+                if r and r[0] == 1 and len(r[1]) == 4 + n: break
+            else: sys.exit("no DSP flash-read reply at 0x%x" % a)
+            out[a - addr:a - addr + n] = r[1][4:]
+            a += n; done += n
+            if progress: progress(done, total)
+    return bytes(out), used
+
+
 def main():
     a = sys.argv[1:] or ["stats"]
-    if a[0] not in ("version", "stats", "raw", "load", "flash-read", "info", "params", "set", "presets", "preset", "log", "status", "direct"): sys.exit(__doc__)
+    if a[0] not in ("version", "stats", "raw", "load", "flash-read", "dsp-flash-read", "info", "params", "set", "presets", "preset", "log", "status", "direct"): sys.exit(__doc__)
     if a[0] == "direct" and a[1:] not in ([], ["on"], ["off"]): sys.exit(__doc__)
     link = open_link()
     if a[0] == "version":
@@ -172,6 +201,10 @@ def main():
                 print(f"DSP                {pct(v[8], v[7])} last, {pct(v[9], v[7])} worst of a block ({v[7]:,} cycles), {v[10]} late blocks")
                 print(f"                   variables {v[11]:,} of {v[12]:,} bytes, GP5_LARGE {v[13]:,} of {v[14]:,} bytes")
             else: print("DSP                did not answer")
+            if len(pl) >= 79:                          # OpenGP5 1.2: the whole handler, and USB audio's part of it
+                w = struct.unpack_from("<4I", pl, 63)
+                print(f"control processor  whole link handler: {pct(w[0], v[0])} last, {pct(w[1], v[0])} worst; "
+                      f"USB audio in it: {w[2]:,} cycles last, {w[3]:,} worst")
     elif a[0] == "info":
         pl = ask(link, [0x7E, 0x0D])
         if not pl or len(pl) < 7 or pl[2] != 1: print("no answer (an OpenGP5 firmware before 0.5.2, or Valeton's)")
@@ -236,6 +269,14 @@ def main():
         used = [i for i in range(0, len(data), 4096) if any(b != 0xFF for b in data[i:i + 4096])]
         print("0x%06x..0x%06x: %s" % (addr, addr + length - 1, "erased (all FF)" if not used else
               "%d of %d 4 KB sectors hold data, first at 0x%06x" % (len(used), (length + 4095) // 4096, addr + used[0])))
+        if len(a) > 3: open(a[3], "wb").write(data); print("saved", a[3])
+    elif a[0] == "dsp-flash-read":
+        if len(a) < 3: sys.exit(__doc__)
+        addr, length = int(a[1], 0), int(a[2], 0)
+        data, used = dsp_flash_read(link, addr, length,
+                                    lambda d, t: print("\r%d of %d bytes" % (d, t), end="", flush=True))
+        print("\rDSP 0x%06x..0x%06x: %s" % (addr, addr + length - 1, "erased (all FF)" if not used else
+              "%d 4 KB sectors hold data, first at 0x%06x" % (len(used), used[0])))
         if len(a) > 3: open(a[3], "wb").write(data); print("saved", a[3])
     else:
         show_raw(link, bytes.fromhex("".join(a[1:])))

@@ -34,7 +34,19 @@ export const RECOVERY = "Recovery: unplug the pedal, hold the foot switch and th
 export const Timing = { reply: 1000, ack: 5000, begin: 30000, beginSettle: 10000, settle: 1500, final: 8000,
                         reenum: 45000, retries: 6, retryDelay: 50, poll: 150 };
 
-export class Problem extends Error {}
+export class Problem extends Error {
+  status = null;     // the pedal's last update status when it refused a frame (null: it didn't answer)
+}
+
+// Why the first section didn't start. The factory loader answers 01 to a message that reached it cut off or damaged: it
+// takes each USB packet as a whole message, and Windows 11 may split one (OpenGP5 #17, #20, #23; microsoft/MIDI#944).
+// A stalled DSP updater gives no answer at all: the loader waits for it without end.
+const DOCS = "https://opengp5.github.io/docs/platform/known-limits/";
+export const REFUSED = "Nothing was written. The message reached the pedal damaged. This is not the DSP updater fault.\n" +
+  `On Windows 11, switch the pedal's MIDI driver to "USB Audio Device" and flash again: ${DOCS}#windows-11-error-code-01\n` +
+  "On any system: plug the pedal straight into the computer, or try another cable, port or computer.";
+export const STALLED = "Nothing was written. If this happens every time, the audio processor's updater is stalling, " +
+  `a known fault on some pedals: ${DOCS}#reported-dsp-update-fault`;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());
@@ -262,7 +274,9 @@ async function sendReliably(link, raw, timeout, what) {
     st = await sendAcked(link, raw, timeout);
     if (st === 0) return attempt;
   }
-  throw new Problem(`The pedal stopped acknowledging at ${what} (${st === null ? "no answer" : "error code " + hex2(st)}).`);
+  const e = new Problem(`The pedal stopped acknowledging at ${what} (${st === null ? "no answer" : "error code " + hex2(st)}).`);
+  e.status = st;
+  throw e;
 }
 
 // Find the pedal (in any mode), returning [name, mode] or [null, null].
@@ -286,8 +300,7 @@ export async function flash(ports, sections, say, progress) {
         await sendReliably(link, body[0][1], Timing.begin, `the erase of the ${NAMES[t]} section`);
       } catch (e) {
         if (!started && e instanceof Problem)
-          throw new Problem(e.message + "\nNothing was written. If this happens every time, the audio processor's updater is " +
-                            "stalling (a known fault on at least one unit; see 'Known limits' in GETTING-STARTED.md).");
+          throw new Problem(e.message + "\n" + (e.status === null ? STALLED : REFUSED));
         throw e;
       }
       started = true;

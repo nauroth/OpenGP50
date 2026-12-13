@@ -29,6 +29,7 @@ cascade:
 | Problem | Where to look |
 |---|---|
 | A flash failed, or the pedal does not start | [Recovery](../get-started/recovery/) |
+| A flash stops with error code 01 | [Windows 11: error code 01](../platform/known-limits/#windows-11-error-code-01) |
 | Launchpad cannot access MIDI | Click **Restart Launchpad** in its banner; see [Connect](../launchpad/#connect) |
 | The browser cannot find the pedal | Use Chrome, Edge or Opera on a computer and allow MIDI access; see [Web flasher](../get-started/flash/#in-your-browser) |
 | Presets or captures disappeared after a flash | A different firmware starts with empty storage; reinstall the matching firmware and [restore its backup](../launchpad/backups/) |

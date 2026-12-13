@@ -33,6 +33,15 @@ The USB recording channels stay the same:
 
 Undo the mod to use the pedal on its own.
 
+## Back up SnapTones and user IRs
+
+Valeton's firmware asks its DSP for a SnapTone when Launchpad wants one, but the DSP never answers. This mod adds
+that answer: a small reader, OpenGP5's own code, after the DSP program. Nothing else changes, and your presets,
+SnapTones and IRs stay on the pedal. Once it's installed, a backup on Valeton's firmware holds your SnapTones and user
+IRs. You can leave the mod installed.
+
+This mod and the USB audio mod both change the DSP program, so only one of them can be installed at a time.
+
 ## Load a mod file
 
 Click **Open a mod file** and choose a `.gp5mod` file. Read its description, then click **Install**.
