@@ -11,9 +11,9 @@ export const NAMES = Object.fromEntries(Object.entries(SECTIONS).map(([k, v]) =>
 // Every section the pedal knows, in container order, with its flash address.
 export const LAYOUT = [[0x63, 0x200000], [0x67, 0x240000], [0x66, 0x280000], [0x62, 0x000000], [0x65, 0x190000]];
 const MAX_LEN = { 0x62: 0x168000, 0x63: 0x10000, 0x67: 0x100000, 0x66: 0x43000 };
-// OpenGP50: the product field per board, and the app's limit (GP-50: below its open storage at 0x12B000)
+// OpenGP50: the product field per board, and the app's limit (GP-50: below its boot guard sector at 0x12A000)
 export const PRODUCTS = { gp5: "GP-5", gp50: "GP-50" };
-const APP_MAX = { gp5: MAX_LEN[0x62], gp50: 0x12B000 - 0x10000 };
+const APP_MAX = { gp5: MAX_LEN[0x62], gp50: 0x12A000 - 0x10000 };     // 0x12A000: the GP-50 boot guard sector
 // Sections of Valeton's V1.0.6 image: stored CRC and length (to label them).
 const STOCK_V106 = { 0x63: [0x3688, 0xC348], 0x67: [0x27A5, 0x55028], 0x66: [0x2010, 0x42FE4], 0x62: [0x985C, null], 0x65: [0xC73C, 0x2D000] };
 

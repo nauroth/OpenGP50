@@ -165,8 +165,8 @@ OpenGP50: the product name says the board, `GP-5` or `GP-50`. A metadata block i
 one, must name the same board (no `board` key means the GP-5). Before a flash, `gp5tool.py` and the web flasher
 read the pedal's board from its port name (`GP-5`, `OpenGP5`: a GP-5; `GP-50`, `OpenGP50`: a GP-50). They check
 it before the restart into update mode, and again on the loader's port. They refuse an image for the other board,
-or a pedal whose board they can't tell. A GP-50 image's `app` section must end below 0x12B000, where the GP-50's
-open storage starts.
+or a pedal whose board they can't tell. A GP-50 image's `app` section must end below 0x12A000: the boot guard's sector
+sits there, and the GP-50's open storage starts at 0x12B000.
 
 ## 5. Link between the processors (UART)
 

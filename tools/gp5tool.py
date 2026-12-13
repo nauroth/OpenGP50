@@ -38,8 +38,8 @@ NAMES = {v: k for k, v in SECTIONS.items()}
 LAYOUT = [(0x63, 0x200000), (0x67, 0x240000), (0x66, 0x280000), (0x62, 0x000000), (0x65, 0x190000)]
 # Largest section the pedal's loaders accept (docs/platform/protocols.md).
 MAX_LEN = {0x62: 0x168000, 0x63: 0x10000, 0x67: 0x100000, 0x66: 0x43000}
-# OpenGP50: the app must end below the board's open storage (GP-50: 0x12B000, docs g1-board-layer.md section 5)
-APP_MAX = {"gp5": MAX_LEN[0x62], "gp50": 0x12B000 - 0x10000}
+# OpenGP50: the app must end below the GP-50 boot guard sector (0x12A000) and its open storage (0x12B000, g1 section 5)
+APP_MAX = {"gp5": MAX_LEN[0x62], "gp50": 0x12A000 - 0x10000}   # 0x12A000: the boot guard sector
 # Sections of the stock V1.0.6 image (GP-5_USB_V1.0.6_20250626.bin): stored CRC and length.
 STOCK_V106 = {0x63: (0x3688, 0xC348), 0x67: (0x27A5, 0x55028), 0x66: (0x2010, 0x42FE4),
               0x62: (0x985C, None), 0x65: (0xC73C, 0x2D000)}
