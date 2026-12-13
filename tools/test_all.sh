@@ -12,6 +12,7 @@ run() {   # name, command...
 }
 CC="cc -std=c99 -Wall -Wno-unused-function"
 run "store (power cuts, two sectors)" sh -c "$CC -I platform/nds32 platform/nds32/test/store_test.c -o $T/store && $T/store"
+run "boot guard (OpenGP50)"          sh -c "$CC -I platform/nds32 platform/nds32/test/boot_guard_test.c -o $T/bootguard && $T/bootguard"
 run "storage claim"                   sh -c "$CC -I platform/nds32 platform/nds32/test/claim_test.c -o $T/claim && $T/claim"
 run "tuner (pitch, 44.1 kHz)"        sh -c "$CC -I platform/nds32/test/include -I platform/nds32 -I platform/dsp -DGP5_TUNER platform/nds32/test/tuner_test.c -lm -o $T/tuner && $T/tuner"
 run "tuner (pitch, 48 kHz)"          sh -c "$CC -DGP5_SAMPLE_RATE=48000u -I platform/nds32/test/include -I platform/nds32 -I platform/dsp -DGP5_TUNER platform/nds32/test/tuner_test.c -lm -o $T/tuner48 && $T/tuner48"
