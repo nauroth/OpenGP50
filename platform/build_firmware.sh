@@ -63,4 +63,4 @@ fi
 python3 platform/nds32/stack_check.py platform/nds32/out     # 1.1: the 4 KB stack must hold the worst case
 python3 platform/nds32/pack.py
 echo "== one image"
-python3 tools/gp5tool.py pack dsp="$TMP/dsp.bin" app=platform/nds32/out/app_0x62.bin -o "$OUT"
+python3 tools/gp5tool.py pack --board "$BOARD" dsp="$TMP/dsp.bin" app=platform/nds32/out/app_0x62.bin -o "$OUT"

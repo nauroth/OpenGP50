@@ -256,8 +256,8 @@ $("recheck").onclick = () => !busy && refresh();
 function showImage(name, bytes) {
   $("imageerror").hidden = true; $("imageinfo").hidden = true; image = null;
   try {
-    const { sections, lines } = F.inspect(bytes);
-    image = { name, sections, chosen: new Set(sections.map(([t]) => t)) };
+    const { sections, lines, board } = F.inspect(bytes);
+    image = { name, sections, board, chosen: new Set(sections.map(([t]) => t)) };
     $("sections").innerHTML = "";
     for (const l of lines) {
       const tr = document.createElement("tr");
@@ -387,7 +387,8 @@ $("flash").onclick = async () => {
   const t0 = performance.now();
   try {
     const mode = await F.flash(ports, chosen, (s) => { log(s); $("progresslabel").textContent = s.split("\n")[0]; },
-      (name, i, n) => { $("progress").value = (doneBefore[name] + i) / totalPackets; $("progresslabel").textContent = `Writing ${name}: ${Math.round(100 * i / n)} %`; });
+      (name, i, n) => { $("progress").value = (doneBefore[name] + i) / totalPackets; $("progresslabel").textContent = `Writing ${name}: ${Math.round(100 * i / n)} %`; },
+      image.board);
     const secs = Math.round((performance.now() - t0) / 1000);
     $("progress").value = 1;
     const ok = mode === F.MODE_OPEN || mode === F.MODE_STOCK;

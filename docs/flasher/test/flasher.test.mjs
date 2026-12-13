@@ -77,58 +77,58 @@ test("wire: every frame equals gp5tool's for the same section", () => {
 
 test("flash: from the stock firmware; data arrives exactly, image ended, restart command sent", async () => {
   const p = new FakePedal(F.MODE_STOCK);
-  assert.equal(await F.flash(p, SMALL, say), F.MODE_STOCK);
+  assert.equal(await F.flash(p, SMALL, say, undefined, "gp5"), F.MODE_STOCK);
   for (const [t, d] of SMALL) assert.deepEqual(p.written[t], d);
   assert.ok(p.ended); assert.ok(p.sentCmds.includes("17,111"));          // 11 6F
 });
 
 test("flash: from the open firmware, app section, comes back as open firmware", async () => {
   const p = new FakePedal(F.MODE_OPEN);
-  assert.equal(await F.flash(p, [[0x62, tinyApp(40000)]], say), F.MODE_OPEN);
+  assert.equal(await F.flash(p, [[0x62, tinyApp(40000)]], say, undefined, "gp5"), F.MODE_OPEN);
 });
 
 test("flash: already in update mode, no restart command", async () => {
   const p = new FakePedal(F.MODE_LOADER);
-  await F.flash(p, SMALL, say);
+  await F.flash(p, SMALL, say, undefined, "gp5");
   assert.ok(!p.sentCmds.includes("17,111"));
 });
 
 test("flash: refused packets are repeated and the data is still exact", async () => {
   const p = new FakePedal(F.MODE_STOCK, { nakEvery: 97 });
   const log = [];
-  await F.flash(p, SMALL, (s) => log.push(s));
+  await F.flash(p, SMALL, (s) => log.push(s), undefined, "gp5");
   for (const [t, d] of SMALL) assert.deepEqual(p.written[t], d);
   assert.ok(log.some((l) => l.includes("repeated")));
 });
 
 test("flash: a stall at the erase says nothing was written", async () => {
   const p = new FakePedal(F.MODE_LOADER, { stallBegin: true });
-  await assert.rejects(F.flash(p, SMALL, say), (e) => e instanceof F.Problem && /Nothing was written/.test(e.message));
+  await assert.rejects(F.flash(p, SMALL, say, undefined, "gp5"), (e) => e instanceof F.Problem && /Nothing was written/.test(e.message));
   assert.deepEqual(p.written, {});
 });
 
 test("flash: a refused erase (error 01, a message damaged on the way) isn't called a stall", async () => {
   const p = new FakePedal(F.MODE_LOADER, { nakBegin: true });
-  await assert.rejects(F.flash(p, SMALL, say), (e) => /error code 01/.test(e.message) && /Windows 11/.test(e.message) && !/stalling/.test(e.message));
+  await assert.rejects(F.flash(p, SMALL, say, undefined, "gp5"), (e) => /error code 01/.test(e.message) && /Windows 11/.test(e.message) && !/stalling/.test(e.message));
   assert.deepEqual(p.written, {}); assert.equal(p.ended, false);
 });
 
 test("flash: dying mid-section reports INCOMPLETE and never ends the image", async () => {
   const p = new FakePedal(F.MODE_LOADER, { dieAt: 500 });
-  await assert.rejects(F.flash(p, SMALL, say), (e) => /INCOMPLETE/.test(e.message) && /Recovery/.test(e.message));
+  await assert.rejects(F.flash(p, SMALL, say, undefined, "gp5"), (e) => /INCOMPLETE/.test(e.message) && /Recovery/.test(e.message));
   assert.ok(!p.ended);
 });
 
 test("flash: no pedal, and a pedal that does not answer", async () => {
   const p = new FakePedal(); p.present = false;
-  await assert.rejects(F.flash(p, SMALL, say), /No GP-5 found/);
+  await assert.rejects(F.flash(p, SMALL, say, undefined, "gp5"), /No GP-5 found/);
   const m = new FakePedal(F.MODE_STOCK, { mute: true });
-  await assert.rejects(F.flash(m, SMALL, say), /didn't show up in update mode/);
+  await assert.rejects(F.flash(m, SMALL, say, undefined, "gp5"), /didn't show up in update mode/);
 });
 
 test("flash: staying in update mode afterwards, and a silent app afterwards, are reported as such", async () => {
-  assert.equal(await F.flash(new FakePedal(F.MODE_STOCK, { stayInLoader: true }), SMALL, say), F.MODE_LOADER);
-  assert.equal(await F.flash(new FakePedal(F.MODE_STOCK, { after: F.MODE_SILENT }), SMALL, say), F.MODE_SILENT);
+  assert.equal(await F.flash(new FakePedal(F.MODE_STOCK, { stayInLoader: true }), SMALL, say, undefined, "gp5"), F.MODE_LOADER);
+  assert.equal(await F.flash(new FakePedal(F.MODE_STOCK, { after: F.MODE_SILENT }), SMALL, say, undefined, "gp5"), F.MODE_SILENT);
 });
 
 test("ports: input and output names pair up across systems", () => {
@@ -137,4 +137,57 @@ test("ports: input and output names pair up across systems", () => {
   assert.equal(F.portBase("OpenGP5:OpenGP5 MIDI 1 16:0"), "OpenGP5");
   assert.equal(F.portBase("OpenGP5 2"), "OpenGP5");
   assert.equal(F.portBase("GP-5"), "GP-5");
+});
+
+// ---- OpenGP50 (REQ-ID-2): an image goes only to a pedal of its own board
+class NamedPedal extends FakePedal {               // port names follow the mode: { mode: name }
+  constructor(names, mode, o) { super(mode, o); this.byMode = names; }
+  async names() { return this.present ? [this.byMode[this.mode]] : []; }
+}
+const GP50 = { [F.MODE_STOCK]: "GP-50:GP-50 MIDI 1 20:0", [F.MODE_LOADER]: "GP-50:GP-50 MIDI 1 20:0", [F.MODE_OPEN]: "OpenGP50:OpenGP50 MIDI 1 20:0" };
+const sent = (p, a, b) => p.sentCmds.includes(`${a},${b}`);
+
+test("board of a port", () => {
+  for (const n of ["GP-5", "GP-5:GP-5 MIDI 1 16:0", "OpenGP5", "GP-5 Open FW 1"]) assert.equal(F.boardOfPort(n), "gp5", n);
+  for (const n of ["GP-50 0", "OpenGP50", "OpenGP50 2", "MIDIIN2 (GP-50)"]) assert.equal(F.boardOfPort(n), "gp50", n);
+  for (const n of ["GP-50 Bluetooth", "OpenGP50 Bluetooth", "GP-500", "Other"]) assert.equal(F.boardOfPort(n), null, n);
+  assert.equal(F.isOpenPort("OpenGP50"), false);                                 // upstream's names stay as they were
+});
+
+test("image board from the product field and the metadata block", () => {
+  assert.equal(F.inspect(makeImage({ 0x62: tinyApp() })).board, "gp5");
+  const gp50 = makeImage({ 0x62: tinyApp() }); gp50.set(new TextEncoder().encode("GP-50"), 0x0C);
+  assert.equal(F.inspect(gp50).board, "gp50");
+  const json = new TextEncoder().encode('{"id":"t","name":"t","version":"1.0.0","board":"gp50"}');
+  const body = new Uint8Array(json.length + 1 + (-(json.length + 1) & 3)); body.set(json);
+  const block = new Uint8Array(16 + body.length), dv = new DataView(block.buffer);
+  block.set(new TextEncoder().encode("GP5META1")); dv.setUint32(8, body.length, true); block.set(body, 12);
+  let c = 0xFFFFFFFF; for (const v of json) { c ^= v; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; }
+  dv.setUint32(12 + body.length, (c ^ 0xFFFFFFFF) >>> 0, true);
+  const app = tinyApp(0x1000); app.set(block, 0x400);
+  assert.throws(() => F.inspect(makeImage({ 0x62: app })), /metadata says GP-50/);  // header GP-5, metadata gp50
+  const ok = makeImage({ 0x62: app }); ok.set(new TextEncoder().encode("GP-50"), 0x0C);
+  assert.equal(F.inspect(ok).board, "gp50");
+});
+
+test("a GP-5 image never reaches a GP-50", async () => {
+  for (const mode of [F.MODE_STOCK, F.MODE_OPEN, F.MODE_LOADER]) {
+    const p = new NamedPedal(GP50, mode);
+    await assert.rejects(F.flash(p, SMALL, say, undefined, "gp5"), /pedal on .* is a GP-50/);
+    assert.equal(sent(p, 0x11, 0x6F) || sent(p, 0x11, 0x60), false);
+  }
+});
+
+test("a GP-50 image never reaches a GP-5, and needs its board named", async () => {
+  const p = new FakePedal(F.MODE_STOCK);
+  await assert.rejects(F.flash(p, SMALL, say, undefined, "gp50"), /is a GP-5/);
+  await assert.rejects(F.flash(p, SMALL, say), /which board/);
+  assert.equal(sent(p, 0x11, 0x6F), false);
+});
+
+test("a GP-50 image goes to a GP-50, and the loader's name is checked too", async () => {
+  assert.equal(await F.flash(new NamedPedal(GP50, F.MODE_STOCK), SMALL, say, undefined, "gp50"), F.MODE_STOCK);
+  const p = new NamedPedal({ [F.MODE_STOCK]: "GP-50 0", [F.MODE_LOADER]: "GP-5" }, F.MODE_STOCK);
+  await assert.rejects(F.flash(p, SMALL, say, undefined, "gp50"), /is a GP-5/);
+  assert.equal(sent(p, 0x11, 0x60), false);
 });

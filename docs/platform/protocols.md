@@ -161,6 +161,13 @@ Valeton's updates and this project's builds use the same container. Little-endia
 A Valeton image has all five sections. An OpenGP5 build has two: `dsp` and `app`.
 Use the order and addresses in the section table above. Run `gp5tool.py check` to check a file without a pedal.
 
+OpenGP50: the product name says the board, `GP-5` or `GP-50`. A metadata block in the `app` section, if there is
+one, must name the same board (no `board` key means the GP-5). Before a flash, `gp5tool.py` and the web flasher
+read the pedal's board from its port name (`GP-5`, `OpenGP5`: a GP-5; `GP-50`, `OpenGP50`: a GP-50). They check
+it before the restart into update mode, and again on the loader's port. They refuse an image for the other board,
+or a pedal whose board they can't tell. A GP-50 image's `app` section must end below 0x12B000, where the GP-50's
+open storage starts.
+
 ## 5. Link between the processors (UART)
 
 The control chip's UART0 (pins A0 receive / A1 transmit) and the DSP's UART0 (`0x40005000`):

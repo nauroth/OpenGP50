@@ -1,5 +1,5 @@
 """Offline tests for gp5tool.py against a simulated pedal; never opens a MIDI port."""
-import struct, unittest
+import struct, sys, unittest
 from pathlib import Path
 
 import gp5tool
@@ -196,10 +196,8 @@ class PortNames(unittest.TestCase):
         for n in ("GP-5", "GP-5 2", "GP-5:GP-5 MIDI 1 16:0", "OpenGP5", "GP-5 Open FW 1"):
             self.assertTrue(gp5tool.is_pedal_port(n), n)
 
-        class Ports:
-            def names(self): return ["GP-50", "GP-50 2"]
-            def open(self, n): raise AssertionError("opened " + n)
-        self.assertEqual(gp5tool.find(Ports()), (None, None))
+        for n in ("GP-50", "GP-50 2", "GP-50:GP-50 MIDI 1 20:0", "MIDIIN2 (GP-50)"):   # OpenGP50: found, as a GP-50
+            self.assertEqual(gp5tool.board_of_port(n), "gp50", n)
 
     def test_input_and_output_are_paired_on_every_system(self):
         class Mido:                                    # names as seen on macOS, Linux and Windows, 2026-11-10
@@ -259,7 +257,7 @@ class FlashRuns(unittest.TestCase):
         self.log = []
 
     def run_flash(self, pedal, sections=None):
-        return gp5tool.flash(pedal, sections or self.small, self.log.append)
+        return gp5tool.flash(pedal, sections or self.small, self.log.append, board="gp5")
 
     def test_from_stock_firmware(self):
         p = FakePedal(MODE_STOCK)
@@ -459,10 +457,76 @@ class Unstick(unittest.TestCase):
     def test_session_left_open(self):
         p = FakePedal(MODE_LOADER)
         secs = [(0x62, tiny_app(0x1000)), (0x65, gp5tool.unstick_presets(bytes(5000)))]
-        mode = gp5tool.flash(p, secs, lambda m: None, end_image=False)
+        mode = gp5tool.flash(p, secs, lambda m: None, end_image=False, board="gp5")
         self.assertEqual(mode, MODE_LOADER)
         self.assertEqual(p.written, dict(secs))
         self.assertFalse(p.ended)                                              # END_IMAGE never sent
+
+
+class NamedPedal(FakePedal):
+    """A FakePedal whose port names follow its mode: {mode: name}."""
+    def __init__(self, names, **kw):
+        super().__init__(**kw); self.by_mode = names
+    def names(self):
+        return [self.by_mode[self.mode]] if self.present else []
+
+
+GP50 = {MODE_STOCK: "GP-50:GP-50 MIDI 1 20:0", MODE_LOADER: "GP-50:GP-50 MIDI 1 20:0", MODE_OPEN: "OpenGP50:OpenGP50 MIDI 1 20:0"}
+
+
+class BoardCheck(unittest.TestCase):
+    """OpenGP50 (REQ-ID-2): an image goes only to a pedal of its own board, and only when the pedal's board is known."""
+    def setUp(self):
+        fast()
+        self.secs = [(0x62, tiny_app(0x1000))]
+
+    def test_port_boards(self):
+        for n in ("GP-5", "GP-5:GP-5 MIDI 1 16:0", "OpenGP5", "GP-5 Open FW 1"): self.assertEqual(gp5tool.board_of_port(n), "gp5", n)
+        for n in ("GP-50 0", "OpenGP50", "OpenGP50 2"): self.assertEqual(gp5tool.board_of_port(n), "gp50", n)
+        for n in ("GP-50 Bluetooth", "OpenGP50 Bluetooth", "GP-500", "Other"): self.assertIsNone(gp5tool.board_of_port(n), n)
+        self.assertFalse(gp5tool.is_open_port("OpenGP50"))                       # upstream's names stay as they were
+
+    def test_image_board_from_product_and_metadata(self):
+        gp5 = gp5tool.make_image({0x62: tiny_app()})
+        self.assertEqual(gp5[0x0C:0x10], b"GP-5")                                 # unchanged for the GP-5
+        self.assertEqual(gp5tool.image_board(gp5), "gp5")
+        self.assertEqual(gp5tool.image_board(gp5tool.make_image({0x62: tiny_app()}, "gp50")), "gp50")
+        sys.path.insert(0, str(ROOT / "platform")); import manifest
+        app = bytearray(tiny_app(0x1000))
+        meta = manifest.meta_block({"id": "t", "name": "t", "version": "1.0.0"}, "gp50")
+        app[0x400:0x400 + len(meta)] = meta
+        with self.assertRaises(Problem): gp5tool.make_image({0x62: bytes(app)})                # header GP-5, metadata gp50
+        self.assertEqual(gp5tool.image_board(gp5tool.make_image({0x62: bytes(app)}, "gp50")), "gp50")
+        with self.assertRaises(Problem): gp5tool.make_image({0x62: tiny_app(gp5tool.APP_MAX["gp50"] + 4)}, "gp50")
+
+    def test_gp5_image_never_reaches_a_gp50(self):
+        for mode in (MODE_STOCK, MODE_OPEN, MODE_LOADER):
+            p = NamedPedal(GP50, mode=mode)
+            with self.assertRaises(Problem) as e: gp5tool.flash(p, self.secs, lambda m: None, board="gp5")
+            self.assertIn("GP-50", str(e.exception))
+            self.assertEqual(p.written, {}); self.assertNotIn(b"\x11\x6f", p.sent_cmds); self.assertNotIn(b"\x11\x60", p.sent_cmds)
+
+    def test_gp50_image_never_reaches_a_gp5(self):
+        p = FakePedal(MODE_STOCK)
+        with self.assertRaises(Problem): gp5tool.flash(p, self.secs, lambda m: None, board="gp50")
+        self.assertEqual(p.written, {}); self.assertNotIn(b"\x11\x6f", p.sent_cmds)
+
+    def test_gp50_image_to_a_gp50(self):
+        p = NamedPedal(GP50, mode=MODE_STOCK)
+        gp5tool.flash(p, self.secs, lambda m: None, board="gp50")
+        self.assertEqual(p.written, dict(self.secs))
+
+    def test_checked_again_in_update_mode(self):                                 # the loader's name decides too
+        p = NamedPedal({MODE_STOCK: "GP-50 0", MODE_LOADER: "GP-5"}, mode=MODE_STOCK)
+        with self.assertRaises(Problem) as e: gp5tool.flash(p, self.secs, lambda m: None, board="gp50")
+        self.assertIn("is a GP-5", str(e.exception))
+        with self.assertRaises(Problem) as e: gp5tool.check_board("gp50", "Some loader")
+        self.assertIn("can't tell", str(e.exception))
+        self.assertEqual(p.written, {}); self.assertNotIn(b"\x11\x60", p.sent_cmds)
+
+    def test_unstick_takes_gp5_images_only(self):
+        img = gp5tool.make_image({0x62: tiny_app(0x1000), 0x65: bytes(5000)}, "gp50")
+        with self.assertRaises(Problem): gp5tool.unstick_sections(img)
 
 
 class MidiAbortRetry(unittest.TestCase):

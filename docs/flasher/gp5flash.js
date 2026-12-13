@@ -1,13 +1,19 @@
 // GP-5 flasher core: image checks, USB-MIDI framing and the factory loader's update session.
 // A port of tools/gp5tool.py + tools/gp5_proto.py + tools/htfw.py (same frames, waits and retries).
+// OpenGP50: an image goes only to a pedal of its own board (GP-5 or GP-50), as in gp5tool.py.
 // No browser APIs in here: the MIDI connection comes in as a `ports` object (webmidi.js on a page,
 // a simulated pedal in the tests), so this file runs in browsers and in Node alike.
+
+import { parseMeta } from "./catalog.js";
 
 export const SECTIONS = { app: 0x62, dsp: 0x63, "dsp-data": 0x67, models: 0x66, presets: 0x65 };
 export const NAMES = Object.fromEntries(Object.entries(SECTIONS).map(([k, v]) => [v, k]));
 // Every section the pedal knows, in container order, with its flash address.
 export const LAYOUT = [[0x63, 0x200000], [0x67, 0x240000], [0x66, 0x280000], [0x62, 0x000000], [0x65, 0x190000]];
 const MAX_LEN = { 0x62: 0x168000, 0x63: 0x10000, 0x67: 0x100000, 0x66: 0x43000 };
+// OpenGP50: the product field per board, and the app's limit (GP-50: below its open storage at 0x12B000)
+export const PRODUCTS = { gp5: "GP-5", gp50: "GP-50" };
+const APP_MAX = { gp5: MAX_LEN[0x62], gp50: 0x12B000 - 0x10000 };
 // Sections of Valeton's V1.0.6 image: stored CRC and length (to label them).
 const STOCK_V106 = { 0x63: [0x3688, 0xC348], 0x67: [0x27A5, 0x55028], 0x66: [0x2010, 0x42FE4], 0x62: [0x985C, null], 0x65: [0xC73C, 0x2D000] };
 
@@ -24,6 +30,12 @@ export const isOpenPort = (name) => !!name && !isBluetooth(name) && OPEN_PORTS.s
 // Any GP-5 on USB: the open firmware, Valeton's or the loader ("GP-5")
 export const isPedalPort = (name) => !!name && !isBluetooth(name) && (isOpenPort(name) || hasName(name, ANY_PORT));
 // The pedal over Bluetooth MIDI: macOS names the port after the pedal, "OpenGP5 Bluetooth" ("GP-5 Bluetooth" before 1.0)
+// OpenGP50: a pedal's board from its port name. Valeton's GP-50 app and its loader show "GP-50" (the loader: jopdorp's
+// report, to check on the bench), our fork's firmware "OpenGP50". null: not a pedal on USB.
+const GP50_PORTS = ["GP-50", "OpenGP50"];
+export const boardOfPort = (name) => !name || isBluetooth(name) ? null
+  : GP50_PORTS.some((p) => hasName(name, p)) ? "gp50" : isPedalPort(name) ? "gp5" : null;
+const isOpenBoardPort = (name) => isOpenPort(name) || (!!name && !isBluetooth(name) && hasName(name, "OpenGP50"));
 const isPedalBluetooth = (name) => isBluetooth(name) && (hasName(name, "OpenGP5") || hasName(name, "GP-5"));
 // bluetoothFirst: use the pedal's Bluetooth port even while USB is connected too (testing Bluetooth on a pedal that
 // takes its power from USB; Launchpad: GP5_BLUETOOTH_FIRST=1 npm start)
@@ -71,7 +83,8 @@ export function loadSections(blob) {
   if (blob.length < 0x38 || u32(blob, 0) !== 0x57465448) throw new Error("not an HTFW image");
   const product = new TextDecoder().decode(blob.subarray(0x0C, 0x1C)).split("\0")[0];
   const count = blob[0x22];
-  if (product !== "GP-5" || blob[0x21] || u32(blob, 0x08) !== blob.length) throw new Error("expected an uncompressed GP-5 HTFW image");
+  if (!Object.values(PRODUCTS).includes(product) || blob[0x21] || u32(blob, 0x08) !== blob.length)
+    throw new Error("expected an uncompressed GP-5 or GP-50 HTFW image");
   const base = 0x38 + 16 * count;
   if (blob.length < base) throw new Error("truncated section table");
   const order = LAYOUT.map(([t]) => t);
@@ -136,7 +149,27 @@ export function inspect(blob) {
     if (t === 0x63) errs.push(...checkDsp(d));
   }
   if (errs.length) throw new Problem("image would not boot:\n  " + errs.join("\n  "));
-  return { sections, lines };
+  return { sections, lines, board: imageBoard(blob, sections) };
+}
+
+// The board an image is for: its product field; a metadata block, if there is one, must say the same.
+export function imageBoard(blob, sections = loadSections(blob)) {
+  const product = new TextDecoder().decode(blob.subarray(0x0C, 0x1C)).split("\0")[0];
+  const board = Object.keys(PRODUCTS).find((b) => PRODUCTS[b] === product);
+  if (!board) throw new Problem(`the image is for a ${product}, not a GP-5 or GP-50`);
+  const app = (sections.find(([t]) => t === 0x62) || [])[1];
+  const m = app ? parseMeta(app) : null;
+  const meta = m ? (m.board || "gp5") : board;
+  if (meta !== board) throw new Problem(`the image's header says ${PRODUCTS[board]} but its metadata says ${PRODUCTS[meta] || meta}: rebuild it`);
+  if (app && app.length > APP_MAX[board]) throw new Problem(`the app section is too large for the ${PRODUCTS[board]} (it would reach the open storage)`);
+  return board;
+}
+
+// Refuse an image for one board on a pedal of the other, or on a pedal whose board isn't known.
+export function checkBoard(image, port) {
+  const pedal = boardOfPort(port);
+  if (!pedal) throw new Problem(`Can't tell whether the pedal on '${port}' is a GP-5 or a GP-50. Nothing was sent.`);
+  if (pedal !== image) throw new Problem(`This image is for the ${PRODUCTS[image]}, but the pedal on '${port}' is a ${PRODUCTS[pedal]}. Nothing was sent.`);
 }
 
 // ------------------------------------------------------------------ framing (gp5_proto.py)
@@ -208,11 +241,11 @@ export async function find(ports) {
   const names = await ports.names();
   let name = options.bluetoothFirst && names.find(isPedalBluetooth);
   if (name) return [name, MODE_OPEN];
-  name = names.find(isOpenPort);
+  name = names.find(isOpenBoardPort);
   if (name) return [name, MODE_OPEN];
   name = names.find(isPedalBluetooth);                                // USB first; else the pedal over Bluetooth
   if (name) return [name, MODE_OPEN];
-  name = names.find(isPedalPort);
+  name = names.find(boardOfPort);
   if (!name) return [null, null];
   let link;
   try { link = await ports.open(name); } catch { return [null, null]; }   // still restarting: "not there yet"
@@ -282,10 +315,15 @@ async function sendReliably(link, raw, timeout, what) {
 // Find the pedal (in any mode), returning [name, mode] or [null, null].
 export const status = find;
 
-// Write `sections` ([[type, data]]). say(text) logs; progress(sectionName, done, total).
+// Write `sections` ([[type, data]]). say(text) logs; progress(sectionName, done, total). board: the image's (inspect's
+// `board`); the pedal's must match, checked before the restart into update mode and again on the loader's port.
 // Returns the mode the pedal is in afterwards (null if it did not re-appear).
-export async function flash(ports, sections, say, progress) {
+export async function flash(ports, sections, say, progress, board) {
+  if (!PRODUCTS[board]) throw new Problem("flash: which board is the image for?");
+  const [first] = await find(ports);
+  if (first && !isBluetooth(first)) checkBoard(board, first);
   const name = await toLoader(ports, say);
+  checkBoard(board, name);
   const link = await ports.open(name);
   let started = false;
   try {
