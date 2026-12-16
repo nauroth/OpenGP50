@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Drive the web flasher page in headless Chromium against a real pedal (hardware test of web/flasher).
+"""Drive the web flasher page in headless Chromium against a real pedal (hardware test of docs/flasher).
 
   web_flasher_drive.py <page url> status
   web_flasher_drive.py <page url> flash <firmware title> --i-mean-it

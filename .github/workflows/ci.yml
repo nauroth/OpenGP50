@@ -37,6 +37,8 @@ jobs:
       - name: The platform still leaves a firmware the memory 1.0 promised (compat/1.0/budget.json)
         run: python3 tools/check_budget.py
       - name: The web flasher's tremolo is this source, byte for byte
+        # main and pull requests only: a work branch that changes the platform differs until the image is rebuilt
+        if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request'
         run: cmp build/GP-5_tremolo.bin docs/flasher/firmware/GP-5_tremolo.bin
       - uses: actions/upload-artifact@v4
         with:

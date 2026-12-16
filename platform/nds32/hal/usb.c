@@ -252,7 +252,7 @@ int gp5_usb_bulk_receive(unsigned ep, uint8_t *buf, unsigned len, unsigned *got,
 /* ---- isochronous endpoints, served from the USB interrupt ----
  * The controller is a Mentor-style one (indexed CSRs, clear-on-read interrupt flags). Settings as the vendor's
  * OTG_DeviceEndpointReset / OTG_DeviceISOSend / OTG_DeviceISOReceive / UsbInterrupt (libDriver.a, read from the
- * disassembly, work/usb-audio/re): IN TXCSR 0x6048 (TX mode, iso, clear toggle, flush), OUT RXCSR 0x4090 (iso,
+ * disassembly): IN TXCSR 0x6048 (TX mode, iso, clear toggle, flush), OUT RXCSR 0x4090 (iso,
  * clear toggle, flush). Endpoints 4 and 5 have the FIFOs for 192-byte packets (the vendor's DEVICE_FS_ISO_*). */
 static gp5_usb_iso_fn iso_fn[8];
 static uint8_t iso_mask;               /* endpoints whose interrupt is on (one bit per endpoint number, IN or OUT) */

@@ -1,7 +1,7 @@
 /* BLE on the control processor: the RivieraWaves core set up by hand; connectable advertising; one connection as a
  * peripheral (milestone b). Our own code; addresses, bits, values, the order of the steps and the timing formulas
  * were read from MVsilicon's SDK library (Bt_init, rf_init, lld_init, em_buf_init, lld_adv_start, lld_evt_*,
- * lld_move_to_slave; work/bluetooth/notes.md). Nothing of it is copied or linked.
+ * lld_move_to_slave). Nothing of it is copied or linked.
  *
  * Exchange memory (EM): the core sees it at 0x80000000 + offset; it is RAM 0x20048000.. (above everything the
  * platform links; the platform's protection unit maps 0x80000000 to it, uncached), set by 0x40030074 in KB.
@@ -93,8 +93,8 @@ struct ble_state ble;
 struct ble_cfg ble_cfg = { 100, 0 };
 /* Debug builds (GP5_BT_TRACE): a trace, a per-channel tally and the last refused request, in .noinit RAM (kept across
  * a watchdog restart, not a power cut; the old place, 0x80006C00..0x80007400 in Bluetooth's memory view, is only
- * backed when 0x4003007C = 0x10, which stops the audio link). ble_start logs where it is; the tools in
- * work/bluetooth/tools read that line. cht: [0] hop | map count << 8, [1..2] the channel map (5 bytes), [4 + u] for
+ * backed when 0x4003007C = 0x10, which stops the audio link). ble_start logs where it is.
+ * cht: [0] hop | map count << 8, [1..2] the channel map (5 bytes), [4 + u] for
  * unmapped channel u (0..36): hits | misses << 16. trace: word 0 the next index (bit 31: frozen), then 255 entries. */
 #ifdef GP5_BT_TRACE
 struct bt_debug { uint32_t trace[256], cht[48], refused[9]; };
@@ -106,10 +106,10 @@ volatile uint32_t bt_cht[48];             /* the same table in every build: chea
 #endif     /* receive window after a sync (us), window start offset (us) */
 
 /* The trace (debug builds): code << 24 | value. It freezes when a connection ends, so what led up to it stays until
- * the next start. Read it with work/bluetooth/tools/bt_trace.py. */
+ * the next start. */
 #define TRACE (bt_debug.trace)
 #define TRN   256u
-#ifndef GP5_BT_TRACE                                           /* debug builds only (work/ble-conn) */
+#ifndef GP5_BT_TRACE                                           /* debug builds only */
 #define tr(code, v) ((void)0)
 #else
 static void tr(uint32_t code, uint32_t v)
@@ -608,7 +608,7 @@ static void tx_service(void)
 
 #ifdef GP5_BT_TRACE
 /* debug builds: the protocol messages (LL control in, ATT in, L2CAP out), the last 64, with the BLE slot clock:
- * [0] entries written, then [code << 24 | value] [slot] pairs. Read by symbol (work/usb-audio/ble_proto.py). */
+ * [0] entries written, then [code << 24 | value] [slot] pairs. Read by symbol. */
 volatile uint32_t bt_proto_log[1 + 128];
 static void plog(uint32_t code, uint32_t v)
 {

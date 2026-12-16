@@ -1,6 +1,6 @@
 /* The Bluetooth radio's start-up on the control processor (BP1048: MaxScend radio behind a RivieraWaves BT/BLE core).
  * Our own code. The register addresses, bits, values and the order of the steps were read from MVsilicon's SDK
- * library (rf_init, MxdRfInit and the functions it calls; work/bluetooth/notes.md); nothing of it is copied or linked.
+ * library (rf_init, MxdRfInit and the functions it calls); nothing of it is copied or linked.
  *
  * With the radio's self-calibration (receive DC offset, carrier leakage, transmit IQ balance), measured at every
  * start: the library can also load saved values instead (MxdRfSetClbrPara); we always measure. */

@@ -20,7 +20,7 @@ export function metaBlock(meta) {
 const C = (name, group, choices, def, flags = 0) => ({ name, group, min: 0, max: choices.split("|").length - 1, def, unit: 0, flags: flags | 0x80, choices });
 const P = (name, group, min, max, def, flags = 0, unit = 0) => ({ name, group, min, max, def, unit, flags, choices: "" });
 export const DREAMCATCHER = {
-  meta: { id: "dreamcatcher", name: "Dreamcatcher", version: "1.5.0", author: "OpenGP5" },
+  meta: { id: "dreamcatcher", name: "Dreamcatcher", version: "1.6.0", author: "OpenGP5" },
   params: [
     C("Effect", "Main", "Off|On", 1, 1), P("Mix", "Main", 0, 255, 128, 1), P("Clock", "Main", 0, 10, 10),
     C("Catch", "Loop", "Listening|Looping|Caught", 0, 8), C("Mode", "Loop", "Tape|Stretch", 0), P("Length", "Loop", 0, 255, 255),
@@ -38,9 +38,10 @@ export const DREAMCATCHER = {
   presets: "firmware",                         // its own (DC_P_PRESET 0x101 .. DC_P_SAVE 0x104), none through 7E 17
 };
 export const TREMOLO = {
-  meta: { id: "tremolo", name: "Tremolo", version: "1.2.0", author: "OpenGP5" },
+  meta: { id: "tremolo", name: "Tremolo", version: "1.3.0", author: "OpenGP5" },
   params: [P("Rate", "Tremolo", 50, 1500, 500, 3, 7), P("Depth", "Tremolo", 0, 100, 50, 3, 1), C("Shape", "Tremolo", "Sine|Triangle|Square", 0, 3),
-           P("Level", "Output", -120, 60, 0, 3, 2)],
+           C("Effect", "Tremolo", "Off|On", 1, 1)],
+  text: (id, v) => (id === 0 ? `${(v / 100).toFixed(2)} Hz` : null),
   presets: "platform", slots: 4,
 };
 
@@ -158,7 +159,10 @@ export class FakeBlePedal {
         if (this.fw.presets === "firmware" && id === 0x104) return reply(this.saveSlot(v));
         return reply(0);
       }
-      case 0x15: return reply(0);
+      case 0x15: {
+        const t = this.fw.text?.(pl[2] | (pl[3] << 8), pl[4] | (pl[5] << 8));
+        return t ? reply(1, ...asciiz(t)) : reply(0);
+      }
       case 0x05: {                                   // read flash: [addr u32][count]; here only the settings store
         const a = (pl[2] | (pl[3] << 8) | (pl[4] << 16) | (pl[5] << 24)) >>> 0, n = pl[6], o = a - STORE;
         if (o < 0 || o + n > STORE_SIZE) return reply(0);

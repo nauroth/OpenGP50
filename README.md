@@ -26,7 +26,7 @@ Not affiliated with or endorsed by Valeton or the OpenGP5 project.
   <img src="docs/assets/opengp5-banner.webp" alt="OpenGP5: an open firmware platform for the Valeton GP-5 guitar pedal" width="100%">
 </p>
 
-<p align="center"><b>Open firmware for the Valeton GP-5 guitar pedal, written from scratch, and a framework for writing your own.</b></p>
+<p align="center"><b>Open firmware platform for the Valeton GP-5 guitar pedal.</b></p>
 
 <p align="center">
   <a href="https://github.com/OpenGP5/OpenGP5/releases"><img alt="Version 1.2.0" src="https://img.shields.io/badge/version-1.2.0-3cc0c1?style=flat-square"></a>
@@ -38,54 +38,55 @@ Not affiliated with or endorsed by Valeton or the OpenGP5 project.
   <a href="https://opengp5.github.io/"><b>Documentation</b></a> ·
   <a href="https://opengp5.github.io/docs/get-started/"><b>Get started</b></a> ·
   <a href="https://opengp5.github.io/flasher/"><b>Flash from your browser</b></a> ·
-  <a href="https://opengp5.github.io/docs/platform/first-effect/"><b>Your first effect</b></a> ·
+  <a href="https://opengp5.github.io/docs/platform/first-effect/"><b>First effect tutorial</b></a> ·
   <a href="https://github.com/OpenGP5/OpenGP5/issues">Report a problem</a>
 </p>
 
 ---
 
-**OpenGP5** replaces the GP-5's software on both of its processors with code written from scratch, and gives you
-a small framework for writing your own: your sound, your screen, your controls, flashed over USB. Nothing in it
-comes from Valeton or the chip vendor, and you can always go back to Valeton's firmware.
+OpenGP5 replaces the firmware on both of the GP-5's processors. It provides the drivers, the build tools and an API for
+writing firmware in C. It contains no code from Valeton or the chip vendor. Valeton's firmware can be reinstalled.
 
 > [!NOTE]
-> **Before you flash.** OpenGP5 has run on several GP-5s. Some pedals have a fault in the DSP's updater that can stop a
-> flash and needs a debug adapter to fix. Read [Before you flash](https://opengp5.github.io/docs/get-started/safety/)
-> first.
+> Some GP-5s have a fault in the DSP's updater that can stop a flash. Fixing it requires a debug adapter. Read
+> [Before you flash](https://opengp5.github.io/docs/get-started/safety/) first.
 
-## Try it
+## Firmwares
 
-Pick a firmware built with OpenGP5 and put it on your pedal. Each turns the pedal into something new, and none
-needs compilers:
-
-| Firmware | What it is |
+| Firmware | Description |
 |---|---|
-| [NAM Loader](https://github.com/OpenGP5/NAM-Loader) | Neural Amp Modeler captures: 30 of them, 12 cab IRs, a noise gate and EQ each |
-| [Dreamcatcher](https://github.com/OpenGP5/Dreamcatcher) | Ambient textures: a micro-looper, a glitch delay that smears into reverb, grains |
-| [Tremolo](firmwares/tremolo/) | The example firmware: small enough to read in one sitting |
+| [NAM Loader](https://github.com/OpenGP5/NAM-Loader) | Plays Neural Amp Modeler captures. 30 captures, 12 cab IRs, 8 presets with noise gate and EQ |
+| [Dreamcatcher](https://github.com/OpenGP5/Dreamcatcher) | Micro-looper, delay, granular effects and reverb |
+| [Tremolo](firmwares/tremolo/) | Example firmware |
 
-<p align="center"><img src="docs/assets/readme-firmwares.webp" alt="The pedal's screen running NAM Loader (the capture Crunch), Dreamcatcher (the wet channel's TIME at 436 ms) and the tremolo (its RATE, DEPTH, SHAPE and PRESET menu)" width="820"></p>
+<p align="center"><img src="docs/assets/readme-firmwares.webp" alt="The pedal's screen running NAM Loader (the capture list), Dreamcatcher (the TIME setting) and the tremolo (the settings page)" width="820"></p>
 
-Flash them with **[OpenGP5 Launchpad](https://github.com/OpenGP5/Launchpad)**, the desktop app (it also loads
-captures, edits presets and backs up the pedal), or with the **[web flasher](https://opengp5.github.io/flasher/)**
-in Chrome, Edge or Opera. Step by step: [Get started](https://opengp5.github.io/docs/get-started/).
+Two tools install firmware:
 
-<p align="center"><img src="docs/assets/readme-launchpad.webp" alt="OpenGP5 Launchpad's Tones page: NAM Loader's captures and IRs, one capture's input level, gate and EQ, and the pedal drawn with its screen" width="820"></p>
+- [OpenGP5 Launchpad](https://github.com/OpenGP5/Launchpad): desktop app for macOS, Windows and Linux. It also loads
+  captures, edits presets and makes backups.
+- [Web flasher](https://opengp5.github.io/flasher/): for Chrome, Edge and Opera.
 
-Firmwares with Bluetooth (Dreamcatcher, the tremolo) can be played from a phone, too: the
-**[phone remote](https://opengp5.github.io/remote/)** is a web page that switches presets and turns every setting.
-And every firmware built on 1.0 makes the pedal a [USB audio interface](https://opengp5.github.io/docs/get-started/usb-audio/).
+Instructions: [Get started](https://opengp5.github.io/docs/get-started/).
+
+<p align="center"><img src="docs/assets/readme-launchpad.webp" alt="OpenGP5 Launchpad's Tones page: NAM Loader's presets, and the capture, IR, levels, gate and EQ of one preset" width="820"></p>
+
+The [phone remote](https://opengp5.github.io/remote/) is a web page that loads presets and changes settings over
+Bluetooth. It works with firmwares that support Bluetooth, such as Dreamcatcher and the tremolo.
+
+The pedal works as a [USB audio interface](https://opengp5.github.io/docs/get-started/usb-audio/) with firmwares built
+for OpenGP5 1.0 or later, unless the firmware turns it off.
 
 <p align="center"><img src="docs/assets/readme-remote.webp" alt="The phone remote: Dreamcatcher's presets as pads and its settings as knobs, in dark and light, and the tremolo" width="640"></p>
 
-## Write your own
+## Writing a firmware
 
-The sound of a firmware is plain C. This is the whole sound of the tremolo:
+Audio processing is written in C. A basic tremolo:
 
 ```c
 static void fw_process(const int32_t *in, int32_t *out_left, int32_t *out_right)
 {
-    for (uint32_t i = 0; i < GP5_BLOCK; i++) {                    /* 64 samples at a time */
+    for (uint32_t i = 0; i < GP5_BLOCK; i++) {                    /* 64 samples per block */
         float wave = 0.5f + 0.5f * sinf(2.0f * GP5_PI * phase);
         float gain = 1.0f - depth * wave;
         phase += step; if (phase >= 1.0f) phase -= 1.0f;
@@ -94,20 +95,20 @@ static void fw_process(const int32_t *in, int32_t *out_left, int32_t *out_right)
 }
 ```
 
-Build it, try it on your computer, and flash it:
+Build, simulate and flash the example:
 
 ```bash
-release/setup-toolchain.sh                    # once: both compilers, pinned and checksum-checked (~190 MB)
+release/setup-toolchain.sh                    # once: installs both compilers (~190 MB)
 platform/build_firmware.sh tremolo            # -> build/GP-5_tremolo.bin
-python3 tools/simulate.py tremolo             # the whole firmware on your computer: sound and screen
+python3 tools/simulate.py tremolo             # runs the firmware on the computer
 python3 tools/gp5tool.py flash build/GP-5_tremolo.bin --sections all
 ```
 
-What each system needs: [Set up your computer](https://opengp5.github.io/docs/platform/setup/). To start a firmware
-in its own repository, built and tested by GitHub on every push, use the
-**[firmware template](https://github.com/OpenGP5/firmware-template)**.
+Requirements: [Set up your computer](https://opengp5.github.io/docs/platform/setup/). The
+[firmware template](https://github.com/OpenGP5/firmware-template) is a starting point for a firmware in its own
+repository, with GitHub Actions for builds and tests.
 
-### How a firmware fits together
+### Architecture
 
 ```mermaid
 ---
@@ -180,53 +181,57 @@ _The platform:_ audio in and out, maths`"]
     linkStyle default stroke:#3cc0c1,stroke-width:1.5px;
 ```
 
-You write a manifest (`firmware.json`), your settings (`params.h`), the sound (`dsp/firmware.h`) and the controls
-and screen (`nds32/firmware.c`). The platform does everything else: it carries your settings to the DSP, saves
-them, keeps presets, and gives Launchpad an editor for them. Walkthrough:
+A firmware consists of:
+
+- `firmware.json`: the manifest
+- `params.h`: the settings
+- `dsp/firmware.h`: the audio processing
+- `nds32/firmware.c`: the controls and the screen
+
+The platform sends settings to the DSP, saves them, stores presets and makes them editable in Launchpad. Tutorial:
 [Your first effect](https://opengp5.github.io/docs/platform/first-effect/).
 
-## What's inside
+## Repository contents
 
-| | |
+| Part | Contents |
 |---|---|
 | **Platform** (`platform/`) | Runs both processors. Control processor: start-up, drivers, USB-MIDI, the colour screen, foot switch, knobs, LEDs, storage (settings and files), the link to the DSP. DSP: start-up, audio in and out, floating-point maths, the link back |
-| **Firmwares** (`firmwares/`) | `tremolo`, the example (settings, presets, the screen and controls), and `passthrough`, the smallest possible firmware |
-| **Flasher** (`tools/gp5tool.py`) | Flashes your build, or Valeton's own firmware, over USB-MIDI on macOS, Linux and Windows |
-| **Tools for the computer** | `simulate.py` runs a whole firmware (both processors, the screen, scripted controls); `run_effect.py` runs your sound on a WAV file; `dsp_emu_check.py` boots the built DSP firmware in an emulator; `make_font.py` turns a font into smooth screen text |
-| **Web flasher** (`docs/flasher/`) | Flashing from the browser, served at [opengp5.github.io/flasher](https://opengp5.github.io/flasher/) |
-| **Catalog** (`catalog/`) | The firmwares Launchpad and the web flasher offer. [List yours](catalog/README.md) |
-| **Documentation** (`site/`, `docs/platform/`) | The website. The pages for firmware authors are in `docs/platform/`, readable here too |
+| **Firmwares** (`firmwares/`) | `tremolo`: example with settings, presets, screen and controls. `passthrough`: minimal firmware |
+| **Flasher** (`tools/gp5tool.py`) | Flashes OpenGP5 firmware or Valeton's firmware over USB-MIDI on macOS, Linux and Windows |
+| **Development tools** (`tools/`) | `simulate.py`: runs both processors' code, the screen and scripted controls. `run_effect.py`: processes a WAV file. `dsp_emu_check.py`: starts the built DSP firmware in an emulator. `make_font.py`: converts fonts for the screen |
+| **Web flasher** (`docs/flasher/`) | Served at [opengp5.github.io/flasher](https://opengp5.github.io/flasher/) |
+| **Catalog** (`catalog/`) | Firmwares listed in Launchpad and the web flasher. [How to add one](catalog/README.md) |
+| **Documentation** (`site/`, `docs/platform/`) | The website's source. `docs/platform/` holds the pages for firmware authors |
 
-None of it comes from the chip vendor or from Valeton: no vendor SDK code, headers or libraries, and no Valeton
-code or data. It was written from what the hardware does. The same source builds byte-identical firmware on every
-supported system.
+The repository contains no vendor SDK code, headers or libraries, and no Valeton code or data. The same source builds
+byte-identical firmware on every supported system.
 
 ## Documentation
 
-Everything is on **[opengp5.github.io](https://opengp5.github.io/)**:
+Website: [opengp5.github.io](https://opengp5.github.io/)
 
-| Read | For |
+| Section | Contents |
 |---|---|
-| [Get started](https://opengp5.github.io/docs/get-started/) | Flash a firmware, recover from a failed flash, go back to Valeton's firmware |
-| [Launchpad](https://opengp5.github.io/docs/launchpad/) | The desktop app, page by page |
-| [Firmwares](https://opengp5.github.io/docs/firmwares/) | NAM Loader, Dreamcatcher and the tremolo: what they do, their controls |
-| [Build a firmware](https://opengp5.github.io/docs/platform/) | Setting up, how a firmware works, your first effect, every guide and reference |
-| [Help](https://opengp5.github.io/docs/help/) | Problems, beta testing, contributing, the changelog |
+| [Get started](https://opengp5.github.io/docs/get-started/) | Installing a firmware, recovery, reinstalling Valeton's firmware |
+| [Launchpad](https://opengp5.github.io/docs/launchpad/) | The desktop app |
+| [Firmwares](https://opengp5.github.io/docs/firmwares/) | Features and controls of NAM Loader, Dreamcatcher and the tremolo |
+| [Build a firmware](https://opengp5.github.io/docs/platform/) | Setup, tutorial, guides and API reference |
+| [Help](https://opengp5.github.io/docs/help/) | Troubleshooting, beta testing, contributing, changelog |
 
 ## Safety
 
 > [!WARNING]
-> Flashing your own firmware is at your own risk. The pedal's factory loader can't be overwritten over USB, so a
-> bad flash can almost always be undone: unplug the pedal, hold the foot switch and press PARA in while you plug it
-> back in, and flash again ([Recovery](https://opengp5.github.io/docs/get-started/recovery/)).
+> Flashing custom firmware is at your own risk.
 >
-> **In rare cases, recovery needs an FT232H USB adapter wired to the pedal's internal debug pads, which takes some
-> soldering experience.** Valeton's own updater (Valeton Suite) is not a reliable way back. Don't flash unless
-> you're comfortable with that small risk.
+> - The factory loader cannot be overwritten over USB. After a failed flash, unplug the pedal, hold the foot switch and
+>   PARA while plugging it back in, and flash again. See
+>   [Recovery](https://opengp5.github.io/docs/get-started/recovery/).
+> - In rare cases, recovery requires a debug adapter wired to the pedal's internal debug pads. See
+>   [J7 recovery](https://opengp5.github.io/docs/platform/j7-recovery/).
+> - Valeton Suite can fail when reinstalling Valeton's firmware. Use Launchpad, the web flasher or `gp5tool.py`.
 
 ## Licence
 
-MIT (`LICENSE`). Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+MIT (`LICENSE`). See [CONTRIBUTING.md](CONTRIBUTING.md) for contributions.
 
-Not affiliated with or endorsed by Valeton. "Valeton" and "GP-5" are Valeton's trademarks, used only to say which
-pedal this runs on.
+Not affiliated with or endorsed by Valeton. "Valeton" and "GP-5" are Valeton's trademarks.

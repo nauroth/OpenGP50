@@ -1,13 +1,12 @@
 # Passthrough
 
-The smallest firmware built with OpenGP5, meant to be copied: the guitar goes to both outputs unchanged and
-the volume knob sets the level. [Your first effect](../../docs/platform/first-effect.md) turns a copy of it
-into a tremolo, step by step.
+Minimal OpenGP5 firmware. The guitar goes to both outputs unchanged. The volume knob sets the output level. Use it as a
+starting point for a new firmware. [Your first effect](../../docs/platform/first-effect.md) turns a copy of it into a
+tremolo.
 
-- `firmware.json`: who it is. Give your copy its own `id` and `name` first: the pedal's storage belongs to the
-  firmware with that id.
-- `dsp/firmware.h`: the sound, 3 functions, about 10 lines.
-- `nds32/firmware.c`: the screen: two lines of text showing the volume.
+- `firmware.json`: the manifest. Give a copy its own `id` and `name`. Storage on the pedal belongs to the `id`.
+- `dsp/firmware.h`: the audio processing.
+- `nds32/firmware.c`: the screen, which shows the volume.
 
 ```
 cp -r firmwares/passthrough firmwares/my-effect          # then edit firmwares/my-effect/firmware.json
