@@ -1,4 +1,3 @@
-// Copied from apps/launchpad/src/lib/fwmeta.js by web/remote/sync.mjs: edit the original, then run node web/remote/sync.mjs.
 // A firmware's metadata block (OpenGP5 1.0, platform/manifest.py): "GP5META1", u32 length, the manifest as JSON,
 // a NUL, padding to 4 bytes, the CRC-32 of the JSON. Read from an image before flashing, or from the pedal (7E 16).
 // Its id decides who owns the pedal's storage; Launchpad's own pages know three ids, any other firmware is

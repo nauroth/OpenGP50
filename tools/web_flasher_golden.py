@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write web/flasher/test/golden.json: what tools/gp5tool.py sends and reports, for the web flasher's tests.
+"""Write docs/flasher/test/golden.json: what tools/gp5tool.py sends and reports, for the web flasher's tests.
 
   python3 tools/web_flasher_golden.py [image.bin ...]
 
@@ -23,7 +23,7 @@ def main():
     for p in sys.argv[1:]:
         _, lines = gp5tool.inspect(open(p, "rb").read())
         report[str(Path(p).resolve().relative_to(ROOT))] = [[l.split()[0], int(l.split()[2]), "not stock" not in l] for l in lines]
-    out = ROOT / "web/flasher/test/golden.json"
+    out = ROOT / "docs/flasher/test/golden.json"
     out.write_text(json.dumps({"type": 0x63, "section_hex": section.hex(), "frames_hex": frames, "inspect": report}))
     print(f"{out}: {len(frames)} frames, {len(report)} image reports")
 

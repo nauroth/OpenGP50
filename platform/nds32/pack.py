@@ -26,12 +26,13 @@ def main():
     bad = [o for o in range(0, 0xA4, 4) if app[o] != 0x48]
     assert not bad, f"vector words not `j`: {[hex(o) for o in bad]}"
     assert struct.unpack_from("<I", app, 0xC0)[0] == 0xB0BEBDC9
-    assert len(app) <= 0x168000
+    board = os.environ.get("GP5_BOARD", "gp5")              # OpenGP50: platform/build_firmware.sh --board
+    assert len(app) <= gp5tool.APP_MAX[board], f"app too large for {board}"
     for o in range(0, 0xA4, 4):                       # every vector must land inside our image
         w = int.from_bytes(app[o:o + 4], "big"); disp = (w & 0xFFFFFF) << 1
         assert w >> 24 == 0x48 and 0x106 <= o + disp < len(app), f"vector {o:#x} target out of image"
     open(OUT_APP, "wb").write(app)
-    open(OUT_IMG, "wb").write(gp5tool.make_image({0x62: app}))
+    open(OUT_IMG, "wb").write(gp5tool.make_image({0x62: app}, board))
     print(f"OK  app {len(app)} bytes ({len(app):#x}), reset -> {0x10000 + ((int.from_bytes(app[0:4], 'big') & 0xFFFFFF) << 1):#x}")
     print(f"    {os.path.relpath(OUT_APP, ROOT)}\n    {os.path.relpath(OUT_IMG, ROOT)}")
 

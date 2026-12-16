@@ -1,4 +1,4 @@
-// Copied from web/flasher/catalog.js by web/remote/sync.mjs: edit the original, then run node web/remote/sync.mjs.
+// Copied from docs/flasher/catalog.js: edit that file, then run node docs/remote/sync.mjs.
 // The firmware catalog (OpenGP5's catalog/README.md): the listings Launchpad and the web flasher offer, read from
 // catalog.json on OpenGP5's site. Shared by both (Launchpad keeps a synced copy in src/lib). No network here: the
 // caller fetches; this decides what to show and checks what was downloaded.

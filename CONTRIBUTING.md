@@ -5,7 +5,7 @@ Help by reporting clear steps, making focused changes or improving the docs.
 
 ## Ways to help
 
-- **Try it on your pedal and tell us how it went.** OpenGP5 has run on only a handful of GP-5s so far. The
+- **Test on a pedal.** OpenGP5 has run on a small number of GP-5s. The
   [beta-testing checklist](BETA-TESTING.md) takes about an hour. A
   [hardware report](https://github.com/OpenGP5/OpenGP5/issues/new?template=hardware.yml) can describe passed checks as well as faults.
 - **Write a firmware.** Start from the [firmware template](https://github.com/OpenGP5/firmware-template), then
@@ -16,7 +16,7 @@ Help by reporting clear steps, making focused changes or improving the docs.
 
 ## Before you start on a change
 
-For a change beyond a fix or doc edit, open an issue or discussion. Describe what you want to change and why. The docs target platform 0.8.0-alpha and the planned 1.0 API.
+For a change beyond a fix or doc edit, open an issue or discussion. Describe what you want to change and why. [ROADMAP.md](ROADMAP.md) lists what is open.
 Discuss changes to public headers, callbacks, manifest fields or USB commands before writing them.
 
 ## Pull requests
@@ -31,6 +31,16 @@ Discuss changes to public headers, callbacks, manifest fields or USB commands be
 3. Anything that changes how the pedal behaves needs a test on a real pedal before it's merged. Say in the pull
    request whether you did one, and how: the maintainers may do it if you can't.
 4. Keep pull requests to one change each, and describe what and why.
+
+### How we work
+
+- The maintainers work in this repository too: each change is a small commit on a public branch.
+- `main` is tested and can be released. The website and the web flasher update from it. A branch goes into `main` after
+  its tests pass, and after a try on a pedal when it changes how the pedal behaves.
+- A release is a version tag on `main`.
+- The pedal code the web flasher, the phone remote and Launchpad share lives here: `gp5flash.js`, `catalog.js` and
+  `webmidi.js` in `docs/flasher/`, the rest in `docs/remote/lib/`. After a change to the first two, run
+  `node docs/remote/sync.mjs`. Launchpad copies its files from here.
 
 ### How the code is written
 

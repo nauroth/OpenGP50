@@ -81,7 +81,7 @@ also `GP5_LINK_TOTAL`, `GP5_USB_PLAY_AT`, `GP5_USB_REC_AT` or `GP5_USB_RECORD_CO
 The image stores the manifest with its code, in a metadata block. The tools read it to show the build's name and version
 before a flash. Run `gp5tool.py info <file.bin>` to read a file. The pedal sends the same details through USB command `7E 16`.
 
-## Control processor: what the platform calls
+## Control processor callbacks
 
 You can omit these callbacks. The platform uses an empty function in their place.
 They run in the main loop, so do not wait for events inside them.
@@ -106,7 +106,7 @@ A blocked loop turns the LEDs full red after two seconds. See [Performance](perf
 | `void fw_midi(const uint8_t *msg, unsigned n)` | a MIDI message from USB or Bluetooth, status byte first, from the main loop: a note, controller, program change, pressure or pitch bend (`n` = 2 or 3), or a real-time byte (`n` = 1): clock `0xF8` (24 a beat), start `0xFA`, continue `0xFB`, stop `0xFC`, active sensing `0xFE`, reset `0xFF`. Check the status byte and `n`. SysEx is the platform's |
 | `int fw_param_get/fw_param_set(uint32_t id, ...)` | the firmware's own live ids past its parameters (Dreamcatcher's preset commands) |
 
-## Control processor: what a firmware may call
+## Control processor functions
 
 | Call | Result or action |
 |---|---|

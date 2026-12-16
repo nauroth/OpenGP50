@@ -38,6 +38,8 @@ NAMES = {v: k for k, v in SECTIONS.items()}
 LAYOUT = [(0x63, 0x200000), (0x67, 0x240000), (0x66, 0x280000), (0x62, 0x000000), (0x65, 0x190000)]
 # Largest section the pedal's loaders accept (docs/platform/protocols.md).
 MAX_LEN = {0x62: 0x168000, 0x63: 0x10000, 0x67: 0x100000, 0x66: 0x43000}
+# OpenGP50: the app must end below the GP-50 boot guard sector (0x12A000) and its open storage (0x12B000, g1 section 5)
+APP_MAX = {"gp5": MAX_LEN[0x62], "gp50": 0x12A000 - 0x10000}   # 0x12A000: the boot guard sector
 # Sections of the stock V1.0.6 image (GP-5_USB_V1.0.6_20250626.bin): stored CRC and length.
 STOCK_V106 = {0x63: (0x3688, 0xC348), 0x67: (0x27A5, 0x55028), 0x66: (0x2010, 0x42FE4),
               0x62: (0x985C, None), 0x65: (0xC73C, 0x2D000)}
@@ -54,6 +56,17 @@ def has_name(n, name):
     return re.search(re.escape(name) + r"(?!\d)", n) is not None
 def is_open_port(n): return "Bluetooth" not in n and any(has_name(n, p) for p in OPEN_PORTS)   # USB: "OpenGP5 Bluetooth" isn't
 def is_pedal_port(n): return "Bluetooth" not in n and (is_open_port(n) or has_name(n, ANY_PORT))  # any GP-5 on USB
+# OpenGP50: the board each image and each pedal is for. An image says it in its HTFW product field (and a GP-50
+# build in its metadata block too). A pedal says it in its port name: Valeton's GP-50 app shows "GP-50 ..." (re/usb.md),
+# its loader too ("GP-50", 84EF:018B: jopdorp's report, to check in bench Session H), our fork's firmware "OpenGP50".
+PRODUCTS = {"gp5": "GP-5", "gp50": "GP-50"}
+GP50_PORTS = ("GP-50", "OpenGP50")
+def board_of_port(n):
+    """"gp50", "gp5" or None (not a pedal on USB)"""
+    if "Bluetooth" in n: return None
+    if any(has_name(n, p) for p in GP50_PORTS): return "gp50"
+    return "gp5" if is_pedal_port(n) else None
+def is_open_board_port(n): return is_open_port(n) or ("Bluetooth" not in n and has_name(n, "OpenGP50"))
 RECOVERY = ("Recovery: unplug the pedal, hold the foot switch and the PARA knob, plug it back in: the screen shows a\n"
             "red warning, \"When updating Please don't shut down!\" (update mode). Then run the flash again. The factory\n"
             "loader is never overwritten.")
@@ -63,14 +76,11 @@ class Problem(Exception):
     status = None       # the pedal's last update status when it refused a frame (None: it didn't answer)
 
 
-# Why the first section didn't start. The factory loader answers 01 to a message that reached it cut off or damaged: it
-# takes each USB packet as a whole message, and Windows 11 may split one (OpenGP5 #17, #20, #23; microsoft/MIDI#944).
-# A stalled DSP updater gives no answer at all: the loader waits for it without end.
+# Why the first section didn't start. 01: the loader answered and refused, whatever version check it got (see
+# update_version). A stalled DSP updater gives no answer at all: the loader waits for it without end.
 DOCS = "https://opengp5.github.io/docs/platform/known-limits/"
-REFUSED = ("Nothing was written. The message reached the pedal damaged. This is not the DSP updater fault.\n"
-           "On Windows 11, switch the pedal's MIDI driver to \"USB Audio Device\" and flash again:\n"
-           "%s#windows-11-error-code-01\n"
-           "On any system: plug the pedal straight into the computer, or try another cable, port or computer." % DOCS)
+REFUSED = ("Nothing was written. The pedal refused to start the update, even after a version check (sent: %s).\n"
+           "This is not the DSP updater fault. What is known, and where to report it:\n" + DOCS + "#error-code-01")
 STALLED = ("Nothing was written. If this happens every time, the audio processor's updater is stalling, a known fault "
            "on some pedals:\n%s#reported-dsp-update-fault" % DOCS)
 
@@ -108,8 +118,8 @@ def check_dsp(data):
 def load_sections(blob):
     """Container, product, section map and every CRC. Returns [(type, data)] in image order."""
     h = htfw.parse(blob)
-    if h["product"] != "GP-5" or h["comp_flag"] or h["size_field"] != len(blob):
-        raise ValueError("expected an uncompressed GP-5 HTFW image")
+    if h["product"] not in PRODUCTS.values() or h["comp_flag"] or h["size_field"] != len(blob):
+        raise ValueError("expected an uncompressed GP-5 or GP-50 HTFW image")
     order = [x for x, _ in LAYOUT]
     got = [(e["type"], e["flash"]) for e in h["entries"]]
     if not got or any(g not in LAYOUT for g in got) or [order.index(t) for t, _ in got] != sorted(
@@ -128,7 +138,7 @@ def load_sections(blob):
     return sections
 
 
-def make_image(sections):
+def make_image(sections, board="gp5"):
     """A new image from {type: data}, no base image needed. Header fields as Valeton's tools write them,
     version V0.0.0 (shown by Valeton's updater only)."""
     payload, table = bytearray(), bytearray()
@@ -139,13 +149,40 @@ def make_image(sections):
         payload += data
     header = bytearray(htfw.HEADER_LEN)
     struct.pack_into("<IHHI", header, 0, htfw.MAGIC, 0, 1, htfw.HEADER_LEN + len(table) + len(payload))
-    header[0x0C:0x10] = b"GP-5"
+    header[0x0C:0x0C + len(PRODUCTS[board])] = PRODUCTS[board].encode()
     header[0x1C:0x20] = b"V\x00\x00\x00"
     header[0x22] = len(table) // htfw.ENTRY_LEN
     struct.pack_into("<I", header, 0x24, len(payload))
     out = bytes(header) + bytes(table) + bytes(payload)
     inspect(out)
+    image_board(out)
     return out
+
+
+def image_board(blob):
+    """The board an image is for: its HTFW product, which the metadata block's "board" (none: the GP-5) must match."""
+    product = htfw.parse(blob)["product"]
+    board = next((b for b, p in PRODUCTS.items() if p == product), None)
+    if board is None: raise Problem("the image is for a %r, not a GP-5 or GP-50" % product)
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "platform"))
+    import manifest
+    m = manifest.read(dict(load_sections(blob)).get(0x62, b""))
+    meta = m.get("board", "gp5") if m else board         # no metadata block (DSP-only, pre-1.0): the header decides
+    if meta != board:
+        raise Problem("the image's header says %s but its metadata says %s: rebuild it" % (PRODUCTS[board], PRODUCTS.get(meta, meta)))
+    if len(dict(load_sections(blob)).get(0x62, b"")) > APP_MAX[board]:
+        raise Problem("the app section is too large for the %s (it would reach the open storage)" % PRODUCTS[board])
+    return board
+
+
+def check_board(image, port):
+    """Refuse to send an image for one board to a pedal of the other, or to a pedal whose board isn't known."""
+    pedal = board_of_port(port) if port else None
+    if pedal is None:
+        raise Problem("can't tell whether the pedal on '%s' is a GP-5 or a GP-50: nothing sent." % port)
+    if pedal != image:
+        raise Problem("this image is for the %s, but the pedal on '%s' is a %s: nothing sent."
+                      % (PRODUCTS[image], port, PRODUCTS[pedal]))
 
 
 def inspect(blob):
@@ -166,6 +203,35 @@ def inspect(blob):
         if t == 0x63: errs += check_dsp(d)
     if errs: raise Problem("image would not boot:\n  " + "\n  ".join(errs))
     return sections, lines
+
+
+# ---- the version check sent before ENTER
+# Some pedals refuse the first BEGIN with 01 unless a version check came before ENTER (OpenGP5 #17, #20); they probably
+# have another factory loader than the one these tools were written for. The message is 11 69 and "V" + three digits + NUL,
+# as Valeton Suite sends it. Both kinds of loader answer it 14 08 01, so its answer says nothing and is ignored. The rule
+# behind it isn't known: V130 worked (Tremolo 1.3.0), V000 didn't. So the image's own version goes first, and if BEGIN is
+# still refused with nothing written, V130 once more.
+KNOWN_VERSION = "V130"
+
+
+def update_version(sections):
+    """The version to announce: the firmware's own (its manifest, 1.3.0 -> V130), else the label in the DSP section's
+    header (Valeton's images: V106), else the one known to work."""
+    secs = dict(sections)
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "platform"))
+        import manifest
+        m = manifest.read(secs.get(0x62, b""))
+    except Exception:                                  # no platform/ beside this tool, or a damaged block
+        m = None
+    v = re.match(r"(\d+)\.(\d+)\.(\d+)", str(m.get("version", ""))) if m else None
+    if v: return "V" + "".join(str(min(int(x), 9)) for x in v.groups())
+    label = secs.get(0x63, b"")[8:12]
+    return label.decode() if re.fullmatch(rb"V\d{3}", label) else KNOWN_VERSION
+
+
+def version_check(version):
+    return build_sysex(CLASS_CMD, 0, [0x11, 0x69] + list(version.encode()) + [0])
 
 
 def pick(sections, names):
@@ -349,9 +415,9 @@ def find(ports):
         names = ports.names()
     except Exception:
         return None, None
-    name = next((n for n in names if is_open_port(n)), None)
+    name = next((n for n in names if is_open_board_port(n)), None)
     if name: return name, MODE_OPEN
-    name = next((n for n in names if is_pedal_port(n)), None)
+    name = next((n for n in names if board_of_port(n)), None)
     if not name: return None, None
     # While the pedal restarts, a port can still be listed and fail on open or send (Windows raises
     # "error sending sysex message"). That is "not there yet", not an error.
@@ -450,29 +516,46 @@ def send_reliably(link, raw, timeout, what):
     raise e
 
 
-def flash(ports, sections, say, progress=None, end_image=True):
-    """Send the chosen sections. Returns the mode the pedal is in afterwards (update mode if it stayed
+def flash(ports, sections, say, progress=None, end_image=True, version=None, *, board):
+    """Send the chosen sections. version: what to announce (update_version of the whole image; by default of the
+    sections given). Returns the mode the pedal is in afterwards (update mode if it stayed
     there, None if it did not re-appear). end_image=False leaves the session open (`unstick`): END_IMAGE
-    needs the DSP's updater to answer, which a stalling one never does."""
+    needs the DSP's updater to answer, which a stalling one never does. board: the image's (image_board); the
+    pedal's must match, checked before the restart into update mode and again on the loader's port."""
+    name, _ = find(ports)
+    if name is not None: check_board(board, name)
     name = to_loader(ports, say)
+    check_board(board, name)
     link = open_loader(ports, name)
     if link is None:
         raise Problem("the loader does not answer on %s." % name)
     started = False
-    try:
+    versions = list(dict.fromkeys([version or update_version(sections), KNOWN_VERSION]))
+    sent = []
+
+    def enter():
+        sent.append(versions.pop(0))
+        send_acked(link, version_check(sent[-1]), Timing.reply)          # answered 01 even when it helps: ignored
         send_reliably(link, build_sysex(CLASS_CMD, 0, [0x11, 0x60]), Timing.ack, "the start of the update")
         time.sleep(Timing.settle)
+
+    try:
+        enter()
         for t, data in sections:
             stream = build_update_stream(data, t)         # ENTER, BEGIN, DATA..., END_SEC, END_IMAGE
             body = stream[1:-1]
             total = len(body) - 2
             say("%s (0x%02x): erasing, then %d bytes in %d packets" % (NAMES[t], t, len(data), total))
-            try:
-                send_reliably(link, body[0][1], Timing.begin, "the erase of the %s section" % NAMES[t])
-            except Problem as e:
-                if not started:
-                    raise Problem(str(e) + "\n" + (STALLED if e.status is None else REFUSED))
-                raise
+            while True:
+                try:
+                    send_reliably(link, body[0][1], Timing.begin, "the erase of the %s section" % NAMES[t])
+                    break
+                except Problem as e:
+                    if started: raise
+                    if e.status is None: raise Problem(str(e) + "\n" + STALLED)
+                    if not versions: raise Problem(str(e) + "\n" + REFUSED % ", ".join(sent))
+                say("  refused (nothing was written); trying again as %s" % versions[0])
+                enter()
             started = True
             time.sleep(Timing.begin_settle)
             retried = 0
@@ -505,7 +588,7 @@ def flash(ports, sections, say, progress=None, end_image=True):
 def cmd_check(a):
     blob = open(a.image, "rb").read()
     sections, lines = inspect(blob)
-    print("%s: valid GP-5 firmware image, %d bytes" % (a.image, len(blob)))
+    print("%s: valid %s firmware image, %d bytes" % (a.image, PRODUCTS[image_board(blob)], len(blob)))
     print("\n".join(lines))
     return 0
 
@@ -571,7 +654,7 @@ def cmd_pack(a):
         name = name.strip().lower()
         if name in SECTIONS and SECTIONS[name] in takes: raise Problem("section '%s' given twice" % name)
         takes[SECTIONS.get(name, -1)] = section_from(name, path)
-    out = make_image(takes)
+    out = make_image(takes, a.board)
     open(a.out, "wb").write(out)
     print("%s: %d bytes" % (a.out, len(out)))
     print("\n".join(inspect(out)[1]))
@@ -592,8 +675,9 @@ def cmd_status(a):
 def cmd_flash(a):
     blob = open(a.image, "rb").read()
     sections, lines = inspect(blob)
+    board = image_board(blob)
     chosen = pick(sections, a.sections or [])
-    print("%s: valid GP-5 firmware image" % a.image)
+    print("%s: valid %s firmware image" % (a.image, PRODUCTS[board]))
     print("\n".join(lines))
     print("Will write: " + ", ".join(NAMES[t] for t, _ in chosen))
     if not a.yes:
@@ -607,7 +691,7 @@ def cmd_flash(a):
         if pct // 10 != last[0] // 10 or i == n: print("  %s %3d%%" % (name, pct), flush=True)
         last[0] = pct
 
-    mode = flash(MidiPorts(), chosen, lambda s: print(s, flush=True), progress)
+    mode = flash(MidiPorts(), chosen, lambda s: print(s, flush=True), progress, version=update_version(sections), board=board)
     print("Done in %.0f s." % (time.monotonic() - t0))
     if mode in (MODE_OPEN, MODE_STOCK): print("The pedal is back, running the %s." % mode)
     elif mode == MODE_SILENT:
@@ -669,6 +753,8 @@ def unstick_presets(presets):
 def unstick_sections(image, app_image=None):
     """[(0x62, app), (0x65, presets + marker)] from Valeton's image (and the app from app_image if given)."""
     secs = dict(inspect(image)[0])
+    if image_board(image) != "gp5" or (app_image is not None and image_board(app_image) != "gp5"):
+        raise Problem("unstick is for the GP-5's DSP updater fault: give GP-5 images")
     if 0x65 not in secs:
         raise Problem("that image has no presets section: use Valeton's full GP-5 update (all five sections)")
     app = dict(inspect(app_image)[0]).get(0x62) if app_image is not None else secs.get(0x62)
@@ -695,7 +781,7 @@ def cmd_unstick(a):
         if pct // 10 != last[0] // 10 or i == n: print("  %s %3d%%" % (name, pct), flush=True)
         last[0] = pct
 
-    flash(MidiPorts(), secs, lambda m: print(m, flush=True), progress, end_image=False)
+    flash(MidiPorts(), secs, lambda m: print(m, flush=True), progress, end_image=False, board="gp5")   # a GP-5 fault
     print("Done in %.0f s. Now unplug the pedal (USB too, if USB powers it), wait a few seconds and plug it in "
           "again\nwithout holding any buttons: it should start normally." % (time.monotonic() - t0))
     return 0
@@ -712,7 +798,8 @@ def main(argv=None):
     f.add_argument("--yes", action="store_true", help="do not ask for confirmation"); f.set_defaults(fn=cmd_flash)
     k = sub.add_parser("pack", help="make an image from section files (no base image needed)")
     k.add_argument("section", nargs="+", metavar="NAME=FILE", help="raw section, or an image to take it from")
-    k.add_argument("-o", "--out", required=True); k.set_defaults(fn=cmd_pack)
+    k.add_argument("-o", "--out", required=True); k.add_argument("--board", choices=sorted(PRODUCTS), default="gp5")
+    k.set_defaults(fn=cmd_pack)
     m = sub.add_parser("combine", help="make one image from sections of several"); m.add_argument("base")
     m.add_argument("--take", action="append", metavar="NAME=IMAGE"); m.add_argument("-o", "--out", required=True)
     m.set_defaults(fn=cmd_combine)

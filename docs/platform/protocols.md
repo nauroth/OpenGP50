@@ -122,15 +122,20 @@ Use the reported state, not the screen alone. One update session writes one or m
 > or firmware and enters the loader. This avoids a loader crash seen after direct handover from an active audio link.
 > The extra restart takes about one second; the tools wait for it.
 
-Send these frames in order. Wait for the loader to reply with `14 08 00` after each frame:
+Send these frames in order. Wait for the loader to reply with `14 08 00` after each frame, except the version check:
 
 | Step | Bytes | What happens |
 |---|---|---|
+| Version check | `11 69`, then `V` and three digits as text, then `00` | some pedals seem to refuse BEGIN without it; the reply is `14 08 01` even when it helps, so ignore it |
 | ENTER | `11 60` | the session starts |
 | BEGIN | `11 61 <type> 00 00 00 <packet count u32> <length u32>` | the loader erases that section |
 | DATA, once per packet | class `0xFF`, index = the packet number; 19 bytes each: `11 <type>`, then the section's data | the data is written |
 | END | `11 6E <type> 00` | the section is done; BEGIN … END again for each further section (dsp, app, …) |
 | END_IMAGE | `11 6E 6E 00` | the pedal restarts |
+
+The rule behind the version check isn't known. `V130` worked on a pedal that needs it, and `V000` didn't. The tools send
+the firmware's own version (1.3.0 is `V130`). If the pedal still refuses the first BEGIN with `14 08 01`, they send
+`V130`, then ENTER and BEGIN again. See [Error code 01](known-limits.md#error-code-01).
 
 `length` includes the two leading bytes `11 <type>`. The loader can write the sections below, but not its own code
 at `0x0–0xFFFF`. This preserves entry to update mode. A separate DSP updater fault can still block a flash;
@@ -160,6 +165,13 @@ Valeton's updates and this project's builds use the same container. Little-endia
 
 A Valeton image has all five sections. An OpenGP5 build has two: `dsp` and `app`.
 Use the order and addresses in the section table above. Run `gp5tool.py check` to check a file without a pedal.
+
+OpenGP50: the product name says the board, `GP-5` or `GP-50`. A metadata block in the `app` section, if there is
+one, must name the same board (no `board` key means the GP-5). Before a flash, `gp5tool.py` and the web flasher
+read the pedal's board from its port name (`GP-5`, `OpenGP5`: a GP-5; `GP-50`, `OpenGP50`: a GP-50). They check
+it before the restart into update mode, and again on the loader's port. They refuse an image for the other board,
+or a pedal whose board they can't tell. A GP-50 image's `app` section must end below 0x12A000: the boot guard's sector
+sits there, and the GP-50's open storage starts at 0x12B000.
 
 ## 5. Link between the processors (UART)
 
