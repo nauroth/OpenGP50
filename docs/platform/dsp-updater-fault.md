@@ -147,7 +147,7 @@ wiring" — and a SOIC clip onto a chip whose type and position aren't documente
 three wires to a labelled header, which is already tested and cheap. Anyone equipped to clip onto the flash is
 equipped for J7. So J7 is the fix; a clip-on programmer adds cost and risk for no gain and is not pursued.
 
-## No USB-only nudge: the resident's interrupt path (2026-12-10)
+## The resident's interrupt path (2026-12-10)
 
 The J7 fix is really just "write one RAM word (`0x20000dc0`) so the stalled wait finishes, then the resident
 flashes the fix with its own page-program routine." So the question that keeps the USB door ajar is narrower than

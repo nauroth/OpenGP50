@@ -121,8 +121,8 @@ void gp5_link_irq(void)
      * once. Otherwise at once, as always (a few bytes late is fine: the sync word is looked for in the first PAD
      * bytes; waiting for the gap every time skipped whole exchanges now and then: clicks). */
     /* Late (this run more than 1.1 blocks after the last, e.g. interrupts held): the DSP may already be sending the next
-     * exchange, and arming now would cut it in two and the one after (2 frames lost a time, measured 2026-12-08 with
-     * work/link-stress). Wait for the gap then too: when it isn't needed the wait ends before the next exchange anyway. */
+     * exchange, and arming now would cut it in two and the one after (2 frames lost a time, measured
+     * 2026-12-08). Wait for the gap then too: when it isn't needed the wait ends before the next exchange anyway. */
     ev.wait = (resync || (gp5_link_blocks > 2u && ev.dt > LK_BLOCK + LK_BLOCK / 10u)) ? wait_gap() : 0u;
     ev.cs_arm = (uint8_t)gp5_spis_cs_idle();
     if (!ev.cs_arm) gp5_link_mid++;

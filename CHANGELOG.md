@@ -1,181 +1,109 @@
 # Changelog
 
-This changelog tracks the OpenGP5 platform. NAM Loader and Dreamcatcher have their own release notes.
-From 1.0, no 1.x release breaks a firmware written for 1.0 (see Versions in the API reference).
-
-Each entry says what changed in that release. Use the current guides to set up the tools or fix a failed flash.
+Changes to the OpenGP5 platform. NAM Loader, Dreamcatcher and Launchpad have their own release notes.
+Firmwares written for 1.0 build unchanged on every 1.x release.
 
 ## Unreleased
 
 ### Fixed
 
-- **A flash stopped by error code 01 no longer blames the DSP updater fault.** 01 means the pedal's loader received a
-  damaged message, most likely because Windows 11 split it. `gp5tool.py` and the web flasher now say so and link to the
-  driver change that helps ([Known limits](https://opengp5.github.io/docs/platform/known-limits/#windows-11-error-code-01)). A pedal with
-  the DSP fault gives no answer instead.
+- `gp5tool.py` and the web flasher send a version check before an update, for pedals that fail with error code 01. Not
+  yet tested on an affected pedal. See
+  [Known limits](https://opengp5.github.io/docs/platform/known-limits/#error-code-01).
+- The message for error code 01 no longer refers to the DSP updater fault.
 
-## 1.2.0: the tuner reads a bass, and a firmware can keep playing while it shows
-
-Platform 1.2.0. Firmwares written for 1.0 and 1.1 build unchanged.
+## 1.2.0
 
 ### Added
 
-- **The tuner can let the firmware keep playing.** With `gp5_tuner_sound(GP5_TUNER_FIRMWARE)` the firmware's sound
-  goes on while the tuner is shown, and its `on_block()` hands the guitar to the tuner with `gp5_tuner_listen()`. A
-  bypass can then have its own gate, EQ and levels (NAM Loader 1.6).
-- **The tuner shows whether you hear anything**: MUTE or THRU under its name. **Turning PARA in the tuner** calls the
-  firmware's new, optional `fw_tuner_turn()`, so it can switch the sound on and off from the pedal (NAM Loader 1.6
-  does). Firmwares without it: turning PARA there does nothing, as before. A firmware that keeps playing mutes with
-  `gp5_tuner_sound(GP5_TUNER_FIRMWARE_MUTED)` and fades its own sound: no hand-over between the processors, so no
-  click. The tuner's title is no longer cut at its R.
-- **The load report (`7E 14`, `gp5_link.py status`) also gives the whole link handler**, the firmware's part plus
-  USB audio and the tuner, and USB audio's own part: last block and worst. Older tools read the first 15 values as
-  before.
-- **The DSP's flash can be read over USB** (`0x7F08`, `0x7F09`; `tools/gp5_link.py dsp-flash-read`). Read only.
-  Launchpad uses it to back up Valeton's SnapTones and user IRs, which survive installing OpenGP5 firmware but not
-  Valeton's own update.
-
-### Fixed
-
-- **A busy DSP firmware could glitch when it got commands, such as a turn of VOL.** Handling a command ran from the
-  DSP's flash through the same small cache as the firmware's audio code and pushed that code out, so the next block
-  ran several % slower. NAM Loader at 85 % had about 1 late block for every 3 commands, dozens while VOL turned. A
-  firmware can now ask for its commands to be handled from the DSP's code RAM: `"audio": { "commands_in_ram": true }`
-  in firmware.json. NAM Loader 1.6.0 does: no late blocks after 300 commands or while VOL turned, and its worst block
-  went from 94 % to 86 %. It takes about 3.3 KB of `GP5_LARGE`, so it's not on by default (firmwares made for 1.0
-  keep the room they were promised). Running the audio code itself from code RAM doesn't help: there it shares a bus
-  with the `GP5_LARGE` buffers, and NAM Loader's model ran over 100 %.
-- **A busy DSP firmware could glitch depending on where its code happened to land.** The DSP runs its code from
-  flash through a small cache, and the per-block audio routine's timing depended on its position, which unrelated
-  changes shifted. NAM Loader 1.6.0 had about 70 late blocks a second (an occasional audible glitch) in one build
-  and none in another. The routine now always starts on a cache line (`audio_poll`), so the timing no longer
-  depends on the code before it. A firmware's own hot routine can do the same: `__attribute__((aligned(32)))`.
-  Don't line up every loop (`-falign-loops`): the padding runs inside nested loops, and it made NAM Loader 40 %
-  slower.
-- **The tuner couldn't read a bass.** The lowest note it looked for was 52 Hz, and 57 Hz in a firmware at 48 kHz,
-  so it missed a bass's low E (41 Hz), and at 48 kHz even a low A (55 Hz). It now reads from 27 Hz, below a
-  5-string bass's low B (31 Hz). It looks at the last 80 ms at a quarter of the sample rate for the period (a low B
-  needs that long), and again at half the rate for notes above about 375 Hz. A fading note no longer pulls the
-  reading flat: the screen stays within half a cent over a whole plucked note, low B to high E. It uses about 2 KB
-  more control RAM and no more time than 1.1 at its worst. Reported by matthiasb85.
-- **A stall in the control processor cost the audio link 2 frames.** When the link's interrupt came late (held for
-  more than about a block, by a heavy `on_block()` or interrupts held elsewhere), it re-armed the link in the middle
-  of the DSP's next exchange, which cut that one and the one after. It now waits for the gap between exchanges after
-  a late run too. Measured on the pedal with stalls of 1 to 3 blocks every 0.3 s: 50 to 60 frames lost in 15 s
-  before, 0 to 5 now, with either processor up to 95 % busy. The link's log ("audio link: frames lost") now also
-  says how long it waited and where it found the sync word.
-- **USB audio's playback resampler takes half the time**: about 6,600 cycles a block, was about 13,000 (1.4 % of a
-  block at 320 MHz). It uses the control processor's DSP instructions for the filter's coefficients and outputs, and
-  reads each frame pair once. The sound is the same, bit for bit.
-- **1.1.0's stack check stopped some firmwares written for 1.0 from building** (NAM Loader 1.4.0: its cab IR kept
-  1.6 KB of scratch on the stack, though its worst case fits). For a firmware written for 1.0 a function over 1 KB is
-  now a warning; it stops the build from `"platform": "1.1"` on. A worst case that doesn't fit the 4 KB stack still
-  stops every build.
-- The tuner's pitch test didn't build on Linux (`M_PI`), so `tools/test_all.sh` failed there.
-- **`j7_nudge.py check` said "Not the updater stall this fixes" when it couldn't find the saved vector table.** That
-  happened when `save` ran as one user and `check` as another (with `sudo`, whose home folder is different). It now
-  says this looks like the known stall, where it looked for the saved copy, and to run both as the same user or give
-  the file with `--table`. Reported by vzhestkov.
-
-## 1.1.0: a tuner in every firmware, saves without dropouts
-
-Platform 1.1.0. Set `"platform": "1.1"` in `firmware.json` to use the tuner. Firmwares written for 1.0 build
-unchanged.
-
-### Added
-
-- **A tuner in every firmware.** A firmware opens the platform's tuner from a control of its choosing
-  (`gp5_tuner_show()`; the tremolo uses a 0.8 s foot switch hold). It mutes the sound and shows the note, the cents
-  and a meter, and the LEDs turn green when the string is in tune. A press of the foot switch or PARA closes it.
-  `gp5_tuner_sound(1)` keeps the dry guitar playing while it's shown, for a bypass with a tuner.
-
-- **More places for DSP code.** `GP5_CODE_RAM` runs a function from the 122 KB block at 0x10000000 (copied there
-  at start-up): a test reverb and chorus ran about twice as fast there as from RAM, with no slow spikes.
-  `GP5_COLD` and `GP5_LARGE_LAST` put code and buffers that don't run every sample after everything else, so
-  adding them doesn't move the hot code (NAM Loader's model ran 17 % slower with a test effect placed ahead of it).
-  The start-up code is a few bytes longer, so every firmware's DSP code shifts slightly.
-
-- **A stack check in every build.** Each processor has a 4 KB stack, and overflowing it stops the pedal (the control
-  processor) or silently changes variables (the DSP). `build_firmware.sh` now stops when a function needs more than
-  1 KB of either stack, when a frame's size is unknown (alloca, variable-length arrays), or when the worst case
-  doesn't fit: on the control processor the deepest chain from `main()` plus each interrupt's on top (the firmware's
-  `on_block` inside the audio link's), on the DSP the deepest chain of calls. It names the function. Calls through
-  pointers other than `on_block` aren't followed. NAM Loader's cab IR needed a change to pass.
-
-- **J7 recovery with an ST-Link V2.** `j7_nudge.py --adapter st-link` works with the common ST-Link V2 stick and its
-  clones: three wires, no resistor. The J7 guide has the wiring. Added and tried on a pedal by Gittalax.
-
-### Fixed
-
-- **j7_nudge no longer hangs when OpenOCD stops answering.** It shows OpenOCD's last lines (for a report) and stops
-  at once instead of waiting on each clean-up step; the clean-up after a failure no longer hides the original error.
-  Reported by Guibbson (#17).
-
-- **Saving settings no longer stops the sound for a moment** (measured on a pedal: 70 saves, no gap). Writing the
-  flash held the control processor's interrupts for the whole write, so the audio link between the chips lost its step: a firmware
-  whose sound runs partly on the control processor dropped out for about 30 ms at every save. The platform
-  now pauses the flash's erase or write whenever an interrupt waits, lets it run, and resumes; an interrupt waits at
-  most about 140 us.
-- **Flash erases no longer stop the main loop**: the settings store's spare sector is erased ahead of time, half a
-  millisecond per main-loop pass, so a save never waits for an erase (measured on a pedal). Erases Launchpad asks for
-  still finish before the reply, with the audio running.
-
-- **J7 recovery on pedals whose stall spoils the debugger's reads.** On some pedals, during the stall, the
-  debugger's reads of the DSP's vector table come back with one bit cleared, so `j7_nudge.py check` refused and
-  `nudge` would have copied a damaged table. New `j7_nudge.py save` keeps a clean copy, read while the pedal runs
-  normally; `check` and `nudge` use it, and still refuse a different updater. Found by garyservin.
-- **A GP-5 port is matched by its exact name.** Launchpad, the web flasher, the phone remote and the tools looked for
-  "GP-5" anywhere in a port's name, so a connected Valeton GP-50 could be taken for a GP-5 and sent its update
-  commands. "GP-5" now only matches when no digit follows it. Reported by jopdorp.
-
-## 1.0.0: USB audio, Bluetooth MIDI, a stable API
-
-Set `"platform": "1.0"` in `firmware.json`. Firmwares written for 0.7 or 0.8 build unchanged; they get USB audio
-only with `"usb_audio": true`.
-
-### New
-
-- **The pedal is a USB audio interface.** Class-compliant, two channels each way, 16-bit, at the firmware's sample
-  rate, next to USB-MIDI; no driver on macOS or Windows (Linux should need none either: not yet tested). The computer records the firmware's finished output
-  and can play through the pedal's outputs. On by default for firmwares written for 1.0; `"usb_audio": false` turns
-  it off. A firmware that finishes its sound on the control processor (NAM Loader) uses
-  `"usb_audio": {"record_from": "control"}` and `gp5_usb_audio_record()`. See USB audio in the API reference.
-- **Direct sound off while the computer plays.** A DAW monitoring the pedal would otherwise be heard twice: once
-  straight from the pedal, once back from the DAW. Launchpad's pedal panel, `gp5_link.py direct off`, or the
-  firmware (`gp5_usb_audio_set_direct()`) leave the pedal's own sound out of the outputs while the computer plays into
-  the pedal. Recording doesn't change; with nothing playing, the pedal is always heard; back on after a restart.
-- **Bluetooth MIDI, per firmware.** With `"bluetooth": true` the pedal advertises as OpenGP5 with the BLE-MIDI
-  service. Notes, controllers, program changes and real-time messages (MIDI clock, start, stop) reach the new
-  `fw_midi()` hook, from USB as well. Launchpad, the phone remote and `gp5_link.py` work over it; flashing needs USB.
-  The radio and BLE code are OpenGP5's own.
-- **More room for firmwares.** The platform's own buffers moved to RAM the platform didn't use before, so a firmware
-  now has 264,160 bytes of control-processor RAM (was 258,016), promised for all of 1.x.
-- **Pedals whose updates stall.** `gp5tool.py tickfix` applies the 4-byte fix to the DSP updater;
-  `gp5tool.py unstick` gets a pedal out of update mode without J7; `tools/j7_nudge.py` and the J7 recovery guide
-  get the first OpenGP5 firmware onto such a pedal.
+- `gp5_tuner_sound(GP5_TUNER_FIRMWARE)`: the firmware's sound keeps playing while the tuner is shown. Its `on_block()`
+  passes the guitar to the tuner with `gp5_tuner_listen()`.
+- `GP5_TUNER_FIRMWARE_MUTED`: the same, with the firmware muting its own sound.
+- `fw_tuner_turn()`: optional callback for turning PARA in the tuner.
+- The tuner shows MUTE or THRU under its name.
+- Load report (`7E 14`, `gp5_link.py status`): adds the load of the whole link handler and of USB audio. The first 15
+  values are unchanged.
+- Reading the DSP's flash over USB (`0x7F08`, `0x7F09`, `gp5_link.py dsp-flash-read`). Read only.
+- `"audio": { "commands_in_ram": true }` in `firmware.json`: handles DSP commands from code RAM. Uses about 3.3 KB of
+  `GP5_LARGE`. Off by default.
 
 ### Changed
 
-- **The pedal is called OpenGP5** over USB (was GP-5 Open FW), for the MIDI port and the audio device, and over
-  Bluetooth (was GP-5). Launchpad 0.4, the web flasher and `gp5tool.py` find both names. Older versions of those tools don't see a pedal running a 1.0
-  firmware, except in update mode, which is still called GP-5.
-
-### Documentation
-
-- **A documentation website, [opengp5.github.io](https://opengp5.github.io/):** getting started, Launchpad, each
-  firmware, building your own, help; the web flasher moved to [/flasher/](https://opengp5.github.io/flasher/) (the
-  old address still works). New pages: USB audio, the phone remote, J7 recovery, the DSP updater fault (help wanted:
-  a USB-only route to its fix), the colour palette.
+- USB audio's playback resampler uses about 6,600 cycles per block, down from about 13,000. Output is identical.
 
 ### Fixed
 
-- **The audio link recovers from more stalls.** Restarting it now clears every DMA flag, not only "done"; a latched
-  error had kept some links dead through every restart.
-- **The crash record survives a watchdog restart.** It was in memory that read as noise on most firmwares.
-- **`gp5_ms()` keeps time on heavy firmwares.** It lost milliseconds while an audio-link handler ran for over 1 ms
-  (up to 23 % slow on NAM Loader); it now catches up from the cycle counter.
+- Late audio blocks on firmwares with a high DSP load when they receive commands, for example when VOL is turned.
+  Requires `commands_in_ram`.
+- Late audio blocks that depended on the position of the audio routine in flash. `audio_poll` is now aligned to a cache
+  line.
+- The tuner did not detect notes below 52 Hz (57 Hz at 48 kHz). The lowest note is now 27 Hz. Reported by matthiasb85.
+- The tuner read flat on fading notes.
+- The tuner's title was cut off at the right.
+- The audio link lost frames after a delay in the control processor.
+- Stack check: for firmwares written for 1.0, a function that uses more than 1 KB of stack is a warning. From
+  `"platform": "1.1"` it is an error.
+- `tools/test_all.sh` failed on Linux.
+- `j7_nudge.py check` reported the wrong cause when it could not find the saved vector table. Reported by vzhestkov.
 
-## 0.8.0-alpha: the UI kit, the simulator, the template
+## 1.1.0
+
+Set `"platform": "1.1"` in `firmware.json` to use the tuner.
+
+### Added
+
+- Tuner, opened by the firmware with `gp5_tuner_show()`. Shows the note, the cents and a meter. Mutes the sound by
+  default; `gp5_tuner_sound(1)` keeps the dry guitar.
+- `GP5_CODE_RAM`: runs a DSP function from the 122 KB block at 0x10000000.
+- `GP5_COLD` and `GP5_LARGE_LAST`: place code and buffers that do not run every sample after everything else.
+- Stack check in `build_firmware.sh`. The build stops when a function uses more than 1 KB of stack, when a frame's size
+  is unknown, or when the worst case exceeds the 4 KB stack. Calls through pointers other than `on_block` are not
+  followed.
+- `j7_nudge.py --adapter st-link`: J7 recovery with an ST-Link V2. Added by Gittalax.
+- `j7_nudge.py save`: saves a clean copy of the DSP's vector table for `check` and `nudge`.
+
+### Fixed
+
+- Sound dropouts of about 30 ms when saving settings, on firmwares that process sound on the control processor.
+- Flash erases blocked the main loop. The settings store's spare sector is now erased ahead of time.
+- `j7_nudge.py` hung when OpenOCD stopped answering. Reported by Guibbson (#17).
+- J7 recovery on pedals where the debugger misreads the vector table during the stall. Found by garyservin.
+- A connected GP-50 could be detected as a GP-5. Reported by jopdorp.
+
+## 1.0.0
+
+Set `"platform": "1.0"` in `firmware.json`. Firmwares written for 0.7 or 0.8 build unchanged. They need
+`"usb_audio": true` for USB audio.
+
+### Added
+
+- USB audio: class-compliant, two channels each way, 16-bit, at the firmware's sample rate. On by default for firmwares
+  written for 1.0; `"usb_audio": false` turns it off. Not tested on Linux.
+- `"usb_audio": {"record_from": "control"}` and `gp5_usb_audio_record()`, for firmwares that finish their sound on the
+  control processor.
+- Direct sound can be turned off while the computer plays: in Launchpad, with `gp5_link.py direct off`, or with
+  `gp5_usb_audio_set_direct()`. It is on again after a restart.
+- Bluetooth MIDI, with `"bluetooth": true`. Flashing still needs USB.
+- `fw_midi()`: receives notes, controllers, program changes and real-time messages from USB and Bluetooth.
+- `gp5tool.py tickfix`: applies the 4-byte fix to the DSP updater.
+- `gp5tool.py unstick`: gets a pedal out of update mode without J7.
+- `tools/j7_nudge.py` and the J7 recovery guide.
+- Documentation website: [opengp5.github.io](https://opengp5.github.io/).
+
+### Changed
+
+- The USB and Bluetooth name is OpenGP5. It was GP-5 Open FW over USB and GP-5 over Bluetooth. Update mode is still
+  called GP-5. Launchpad versions before 0.4 do not find a pedal that runs a 1.0 firmware.
+- Control-processor RAM for firmwares: 264,160 bytes, up from 258,016.
+- The web flasher moved to [/flasher/](https://opengp5.github.io/flasher/). The old address still works.
+
+### Fixed
+
+- The audio link did not recover from some stalls.
+- The crash record was lost after a watchdog restart.
+- `gp5_ms()` ran slow on firmwares with a high control-processor load.
+
+## 0.8.0-alpha
 
 Set `"platform": "0.8"` in `firmware.json` when using a feature added in this release.
 Code for 0.7 still builds, apart from the older 0.6 API and `GP5_DATA` described under Removed.
@@ -193,7 +121,7 @@ Code for 0.7 still builds, apart from the older 0.6 API and `GP5_DATA` described
 - **Flashing waits through macOS MIDI reconnect errors.** The tool keeps waiting if MIDI port listing fails
   while the pedal restarts. It retries the first update-mode query up to four times. Thanks to dk55432, issue #3.
 
-### New
+### Added
 
 - **MIDI tools retry `RtMidi -304`.** If the macOS MIDI service is not ready, `gp5tool.py`, `gp5_link.py`
   and `gp5_data.py` retry up to three times before sending data. After a send begins, they stop and report the error.
@@ -209,10 +137,10 @@ Code for 0.7 still builds, apart from the older 0.6 API and `GP5_DATA` described
   Earlier controls used a press to change rows and a turn to change values.
 - **The tremolo's square wave avoids abrupt edges.** Each edge glides over 5 ms. The tremolo version is 1.1.0,
   and the web flasher offers that build.
-- **Run both halves on your computer.** `tools/simulate.py` runs the audio link with normal or early timing.
+- **Simulator.** `tools/simulate.py` runs the audio link with normal or early timing.
   A script drives the controls. The tool keeps saved settings and writes screen PNGs and sound WAVs.
   Use `--check` to find memory faults. It runs the tremolo, Dreamcatcher and NAM Loader. See `docs/platform/simulator.md`.
-- **Start your own project from a template.** [OpenGP5/firmware-template](https://github.com/OpenGP5/firmware-template)
+- **Project template.** [OpenGP5/firmware-template](https://github.com/OpenGP5/firmware-template)
   is an overdrive with settings, presets and the UI kit. It pins a copy of OpenGP5 as a submodule.
   Use `build.sh` to build it and `test.sh` to run the checks. GitHub Actions tests each push and publishes tagged builds.
   A dev container lets you build in GitHub Codespaces.
@@ -224,9 +152,9 @@ Code for 0.7 still builds, apart from the older 0.6 API and `GP5_DATA` described
 - **Launchpad and the web flasher read the catalog.** Each checks file size, checksum and image details against the listing.
   Builds from other authors carry *Not reviewed*, which does not imply a source review.
   Shared catalog code lives in `web/flasher/catalog.js`.
-- **New files explain how to take part.** Read CONTRIBUTING.md for ways to help and the code of conduct for the rules.
+- **Contribution files.** CONTRIBUTING.md and a code of conduct.
   Forms cover bugs, hardware reports and feature requests. A pull-request template lists the details to include.
-- **New guides explain the shared code.** Read how it works, how the chips share sound work and how to measure load.
+- **New guides.** How the shared code works, how the chips share sound work and how to measure load.
   Other guides cover finding bugs, sharing builds, common questions and known limits.
   Use BETA-TESTING.md to test your pedal. The code samples were built and run on a computer.
 - **DSP code can run from RAM.** Mark per-sample functions with `GP5_FAST`.
@@ -234,10 +162,10 @@ Code for 0.7 still builds, apart from the older 0.6 API and `GP5_DATA` described
   Control-chip `on_block` code can use `GP5_BLOCK` for the block size.
 - **The link-word limit is 264.** That was the largest tested count without dropouts.
   The build no longer enables fused multiply-add, since that instruction hangs the control chip.
-- **Check how much screen data each pass sends.** The simulator reports the largest transfer.
+- **Screen data per pass.** The simulator reports the largest transfer.
   Long transfers make controls and USB wait.
 
-### Removed (the last planned breaking changes before 1.0)
+### Removed
 
 - **The 0.6 API.** Every firmware folder now needs `firmware.json`.
   Removed callbacks are `fw_foot`, `fw_foot_release`, `fw_para_push`, `fw_para_release`, `fw_knob`, `fw_level`,
@@ -246,7 +174,7 @@ Code for 0.7 still builds, apart from the older 0.6 API and `GP5_DATA` described
   `GP5_CTL_MHZ` and `GP5_LINK_EARLY`.
 - **`GP5_DATA`.** The raw area from before 0.4 is gone. Use files through `gp5_file`.
 
-### Preparing the 1.0 compatibility checks
+### Compatibility checks
 
 - `compat/1.0` holds example fixtures from 0.8 sources, pending the final 1.0 freeze.
   `tools/test_compat.sh` runs them in the simulator, and CI builds them for the pedal.
@@ -258,12 +186,11 @@ Code for 0.7 still builds, apart from the older 0.6 API and `GP5_DATA` described
 - The simulator now stops the build if a call has no declared function.
   This catches removed or renamed calls that used to cause a warning.
 
-## 0.7.0-alpha: the 1.0 API
+## 0.7.0-alpha
 
-This release introduced the planned 1.0 API. In 0.7, a build without `firmware.json` could still use the 0.6 API.
-Platform 0.8 removed that older path.
+Introduces the 1.0 API. Builds without `firmware.json` still use the 0.6 API.
 
-### New
+### Added
 - **`firmware.json`**, a firmware's manifest: id, name, version, author, licence, and what it needs (sample rate,
   audio link, 320 MHz, presets). It replaces the `#define`s in `dsp/firmware.h` and `fw_name()`. The build checks it
   (`platform/manifest.py --check`) and puts it in the image, so Launchpad, the web flasher and
@@ -333,4 +260,4 @@ Platform 0.8 removed that older path.
 - Reading the flash over USB.
 
 ## 0.1.0-alpha
-- The first public release includes the shared code, passthrough, tremolo and grain delay.
+- First public release: shared code, passthrough, tremolo and grain delay.

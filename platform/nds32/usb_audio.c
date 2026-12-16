@@ -131,7 +131,7 @@ __attribute__((optimize("O2"))) static void play_block(int32_t *out, uint32_t t0
      * each frame paired with the next, per channel (pl[o] = left[o] | left[o + 1] << 16), so the taps at any output are
      * aligned words for the DSP extension's kmada (two products and their sum). (4.9 % of a block when every tap read
      * the ring and unpacked its frame, 2026-11-23; 11,200 cycles with two halfword copies per channel; 6,500 now,
-     * the same output bit for bit, 2026-12-08: work/link-stress.) */
+     * the same output bit for bit, 2026-12-08.) */
     {
         static LOWRAM uint32_t pl[WIN], pr[WIN];
         const uint64_t step4 = (uint64_t)((int64_t)0x100000000LL + p_adj) * CHUNK;   /* four steps at once: the same sum */
@@ -210,7 +210,7 @@ static void rec_push(const uint32_t *frames)    /* 64 frames from the DSP or the
     uint32_t h = r_head, i;
 #ifdef GP5_USB_REC_RAMP
     /* test builds (GP5_USB_REC_RAMP=1): the recording carries a frame counter instead of the sound, so the computer can
-     * check that every frame arrives once, in order (work/usb-audio/ramp_check.py) */
+     * check that every frame arrives once, in order */
     static uint32_t ramp_buf[GP5_BLOCK], ramp;
     for (i = 0; i < GP5_BLOCK; i++) ramp_buf[i] = ramp++;
     frames = ramp_buf;

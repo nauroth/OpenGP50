@@ -1,11 +1,10 @@
-// Copied from work/nam-manager/gp5nam.js by web/remote/sync.mjs: edit the original, then run node web/remote/sync.mjs.
-// NAM A2 capture bank of the GP-5 capture player (work/nam-a2split), private for now.
+// NAM A2 capture bank of the GP-5 capture player (github.com/OpenGP5/NAM-Loader).
 // Part 1, the converter: a .nam file -> the pedal's capture file (.a2r), byte for byte what
-//   work/a2-nds32/a2r_export.py model.nam synth out.a2r
+//   NAM Loader's tools/a2r_export.py model.nam synth out.a2r
 // writes (same checks, the same made-up calibration signal, the same rounding).
 // Part 2, the pedal: read the bank, write or empty a slot, ask the DSP which capture it holds, over the open
 // firmware's USB protocol (platform/nds32/proto.c: 7E 04 / 05 / 07 / 08). No browser APIs in here: the
-// MIDI connection comes in as a `link` from web/flasher/webmidi.js (or a test stand-in), so Node runs it too.
+// MIDI connection comes in as a `link` from docs/flasher/webmidi.js (or a test stand-in), so Node runs it too.
 
 import { buildSysex, parseSysex, CLASS_CMD } from "./gp5flash.js";
 
@@ -341,9 +340,9 @@ export function blobInfo(b) {
            name: new TextDecoder().decode(b.subarray(44, 68)).replace(/\0+$/, "") };
 }
 
-// ------------------------------------------------------------------ the pedal (tools/gp5_data.py, a2_load.py)
+// ------------------------------------------------------------------ the pedal
 
-export const SLOTS = 12, SLOT_BYTES = 4608;          // work/nam-a2split/split.h
+export const SLOTS = 12, SLOT_BYTES = 4608;          // NAM Loader's split.h
 const DATA = 0x162000, SECTOR = 0x1000, CHUNK = 56;
 const le32 = (v) => [v & 0xFF, (v >>> 8) & 0xFF, (v >>> 16) & 0xFF, (v >>> 24) & 0xFF];
 const now = () => (typeof performance !== "undefined" ? performance.now() : Date.now());

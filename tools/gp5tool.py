@@ -63,14 +63,11 @@ class Problem(Exception):
     status = None       # the pedal's last update status when it refused a frame (None: it didn't answer)
 
 
-# Why the first section didn't start. The factory loader answers 01 to a message that reached it cut off or damaged: it
-# takes each USB packet as a whole message, and Windows 11 may split one (OpenGP5 #17, #20, #23; microsoft/MIDI#944).
-# A stalled DSP updater gives no answer at all: the loader waits for it without end.
+# Why the first section didn't start. 01: the loader answered and refused, whatever version check it got (see
+# update_version). A stalled DSP updater gives no answer at all: the loader waits for it without end.
 DOCS = "https://opengp5.github.io/docs/platform/known-limits/"
-REFUSED = ("Nothing was written. The message reached the pedal damaged. This is not the DSP updater fault.\n"
-           "On Windows 11, switch the pedal's MIDI driver to \"USB Audio Device\" and flash again:\n"
-           "%s#windows-11-error-code-01\n"
-           "On any system: plug the pedal straight into the computer, or try another cable, port or computer." % DOCS)
+REFUSED = ("Nothing was written. The pedal refused to start the update, even after a version check (sent: %s).\n"
+           "This is not the DSP updater fault. What is known, and where to report it:\n" + DOCS + "#error-code-01")
 STALLED = ("Nothing was written. If this happens every time, the audio processor's updater is stalling, a known fault "
            "on some pedals:\n%s#reported-dsp-update-fault" % DOCS)
 
@@ -166,6 +163,35 @@ def inspect(blob):
         if t == 0x63: errs += check_dsp(d)
     if errs: raise Problem("image would not boot:\n  " + "\n  ".join(errs))
     return sections, lines
+
+
+# ---- the version check sent before ENTER
+# Some pedals refuse the first BEGIN with 01 unless a version check came before ENTER (OpenGP5 #17, #20); they probably
+# have another factory loader than the one these tools were written for. The message is 11 69 and "V" + three digits + NUL,
+# as Valeton Suite sends it. Both kinds of loader answer it 14 08 01, so its answer says nothing and is ignored. The rule
+# behind it isn't known: V130 worked (Tremolo 1.3.0), V000 didn't. So the image's own version goes first, and if BEGIN is
+# still refused with nothing written, V130 once more.
+KNOWN_VERSION = "V130"
+
+
+def update_version(sections):
+    """The version to announce: the firmware's own (its manifest, 1.3.0 -> V130), else the label in the DSP section's
+    header (Valeton's images: V106), else the one known to work."""
+    secs = dict(sections)
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "platform"))
+        import manifest
+        m = manifest.read(secs.get(0x62, b""))
+    except Exception:                                  # no platform/ beside this tool, or a damaged block
+        m = None
+    v = re.match(r"(\d+)\.(\d+)\.(\d+)", str(m.get("version", ""))) if m else None
+    if v: return "V" + "".join(str(min(int(x), 9)) for x in v.groups())
+    label = secs.get(0x63, b"")[8:12]
+    return label.decode() if re.fullmatch(rb"V\d{3}", label) else KNOWN_VERSION
+
+
+def version_check(version):
+    return build_sysex(CLASS_CMD, 0, [0x11, 0x69] + list(version.encode()) + [0])
 
 
 def pick(sections, names):
@@ -450,8 +476,9 @@ def send_reliably(link, raw, timeout, what):
     raise e
 
 
-def flash(ports, sections, say, progress=None, end_image=True):
-    """Send the chosen sections. Returns the mode the pedal is in afterwards (update mode if it stayed
+def flash(ports, sections, say, progress=None, end_image=True, version=None):
+    """Send the chosen sections. version: what to announce (update_version of the whole image; by default of the
+    sections given). Returns the mode the pedal is in afterwards (update mode if it stayed
     there, None if it did not re-appear). end_image=False leaves the session open (`unstick`): END_IMAGE
     needs the DSP's updater to answer, which a stalling one never does."""
     name = to_loader(ports, say)
@@ -459,20 +486,32 @@ def flash(ports, sections, say, progress=None, end_image=True):
     if link is None:
         raise Problem("the loader does not answer on %s." % name)
     started = False
-    try:
+    versions = list(dict.fromkeys([version or update_version(sections), KNOWN_VERSION]))
+    sent = []
+
+    def enter():
+        sent.append(versions.pop(0))
+        send_acked(link, version_check(sent[-1]), Timing.reply)          # answered 01 even when it helps: ignored
         send_reliably(link, build_sysex(CLASS_CMD, 0, [0x11, 0x60]), Timing.ack, "the start of the update")
         time.sleep(Timing.settle)
+
+    try:
+        enter()
         for t, data in sections:
             stream = build_update_stream(data, t)         # ENTER, BEGIN, DATA..., END_SEC, END_IMAGE
             body = stream[1:-1]
             total = len(body) - 2
             say("%s (0x%02x): erasing, then %d bytes in %d packets" % (NAMES[t], t, len(data), total))
-            try:
-                send_reliably(link, body[0][1], Timing.begin, "the erase of the %s section" % NAMES[t])
-            except Problem as e:
-                if not started:
-                    raise Problem(str(e) + "\n" + (STALLED if e.status is None else REFUSED))
-                raise
+            while True:
+                try:
+                    send_reliably(link, body[0][1], Timing.begin, "the erase of the %s section" % NAMES[t])
+                    break
+                except Problem as e:
+                    if started: raise
+                    if e.status is None: raise Problem(str(e) + "\n" + STALLED)
+                    if not versions: raise Problem(str(e) + "\n" + REFUSED % ", ".join(sent))
+                say("  refused (nothing was written); trying again as %s" % versions[0])
+                enter()
             started = True
             time.sleep(Timing.begin_settle)
             retried = 0
@@ -607,7 +646,7 @@ def cmd_flash(a):
         if pct // 10 != last[0] // 10 or i == n: print("  %s %3d%%" % (name, pct), flush=True)
         last[0] = pct
 
-    mode = flash(MidiPorts(), chosen, lambda s: print(s, flush=True), progress)
+    mode = flash(MidiPorts(), chosen, lambda s: print(s, flush=True), progress, version=update_version(sections))
     print("Done in %.0f s." % (time.monotonic() - t0))
     if mode in (MODE_OPEN, MODE_STOCK): print("The pedal is back, running the %s." % mode)
     elif mode == MODE_SILENT:

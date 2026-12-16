@@ -1,7 +1,7 @@
 /* Bluetooth for a firmware that asks for it (firmware.json: "bluetooth": true; OpenGP5 1.0): the pedal advertises as
  * "OpenGP5" (1.0; was "GP-5") with the BLE-MIDI service, accepts one connection, and carries MIDI both ways: the platform's command
  * protocol (SysEx: Launchpad, gp5_link.py) on the second MIDI port, and notes / controllers / program changes to the
- * firmware's fw_midi(). Our own code (bt/radio.c, bt/ble.c; work/bluetooth/notes.md has how it was worked out).
+ * firmware's fw_midi(). Our own code (bt/radio.c, bt/ble.c).
  *
  * The address: a static random one made from the chip's efuse bytes, so each pedal keeps its own. */
 #include <stdint.h>

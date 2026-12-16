@@ -1,4 +1,3 @@
-// Copied from apps/launchpad/src/lib/params.js by web/remote/sync.mjs: edit the original, then run node web/remote/sync.mjs.
 // A firmware's parameters and presets (OpenGP5 1.0: platform/dsp/gp5_params.h, the USB commands in
 // docs/platform/protocols.md). Any firmware that declares them gets Launchpad's Live page from this alone.
 //   7E 12 <id>        describe one: flags, unit, min, max, default, name, group, choices

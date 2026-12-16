@@ -61,7 +61,7 @@ test("notes and controllers from the pedal go to onMidi, not to the command repl
 test("identify over Bluetooth asks again when the first answers are lost", async () => {
   const fake = new FakeBlePedal(DREAMCATCHER, { dropFirst: 2 }), link = await bleLink(fake.characteristic, quick);
   const fw = await identify(link);
-  assert.equal(fw.title, "Dreamcatcher"); assert.equal(fw.version, "1.5.0"); assert.equal(fw.name, "dreamcatcher");
+  assert.equal(fw.title, "Dreamcatcher"); assert.equal(fw.version, "1.6.0"); assert.equal(fw.name, "dreamcatcher");
 });
 
 test("Dreamcatcher: descriptions by group, live changes, its own presets (load, save)", async () => {
@@ -99,13 +99,14 @@ test("Dreamcatcher: descriptions by group, live changes, its own presets (load, 
 });
 
 test("a firmware with platform presets: names, load, save, rename; custom-unit texts asked of the pedal", async () => {
-  const fake = new FakeBlePedal(TREMOLO), link = await bleLink(fake.characteristic, quick);
+  const level = { name: "Level", group: "Output", min: -120, max: 60, def: 0, unit: 2, flags: 3, choices: "" };
+  const fake = new FakeBlePedal({ ...TREMOLO, params: [...TREMOLO.params.slice(0, 3), level] }), link = await bleLink(fake.characteristic, quick);
   const r = await new Remote(link).load();
   assert.equal(r.presetKind, "platform");
   assert.equal(r.presets.count, 4); assert.deepEqual(r.presets.names.slice(0, 3), ["Clouds", "", "Shimmer"]);
   assert.equal(r.text(r.desc[1]), "50 %");
   assert.equal(r.text(r.desc[3]), "+0 dB".replace("+", ""), "dB10 from its unit");
-  assert.equal(r.text(r.desc[0]), "500", "custom unit: the pedal had no text, the number");
+  assert.equal(r.text(r.desc[0]), "5.00 Hz", "custom unit: the pedal's text");
   assert.ok(await r.renamePreset(2, "Wobble"));
   assert.equal(r.presets.names[2], "Wobble");
   r.set(1, 80); await r.sending;
@@ -148,8 +149,7 @@ test("no Web Bluetooth: iPhone is sent to Bluefy / BLE Link, Android to Chrome",
   assert.match(bluetoothSupport({ userAgent: "Chrome", bluetooth: { requestDevice() {} } }, false).text, /https/);
 });
 
-const full = (() => { try { readFileSync(new URL("../../../apps/launchpad/src/lib/device.js", import.meta.url)); return true; } catch { return false; } })();
-test("the shared code in lib/ is up to date with its originals", { skip: !full && "the originals aren't in this copy" }, async () => {
+test("the shared code in lib/ is up to date with its originals", async () => {
   const { execFileSync } = await import("node:child_process");
   execFileSync(process.execPath, [fileURLToPath(new URL("../sync.mjs", import.meta.url)), "--check"]);
   assert.ok(readFileSync(new URL("../lib/icons.js", import.meta.url), "utf8").includes('"bluetooth"'));
