@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Make the web flasher's header from the banner: background removed, pedal scaled to the text's height.
 
-  python3 tools/web_header.py <banner.png> web/flasher/assets/opengp5-header.png
+  python3 tools/web_header.py <banner.png> opengp5-header.png
 
 The banner's background (near-black with dark-teal contour lines) and the pedal's dark body become
 transparent; light artwork (white wordmark, teal, the pedal's outline) is kept with soft edges. The pedal

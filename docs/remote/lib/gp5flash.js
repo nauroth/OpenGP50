@@ -1,14 +1,20 @@
-// Copied from web/flasher/gp5flash.js by web/remote/sync.mjs: edit the original, then run node web/remote/sync.mjs.
+// Copied from docs/flasher/gp5flash.js: edit that file, then run node docs/remote/sync.mjs.
 // GP-5 flasher core: image checks, USB-MIDI framing and the factory loader's update session.
 // A port of tools/gp5tool.py + tools/gp5_proto.py + tools/htfw.py (same frames, waits and retries).
-// No browser APIs in here: the MIDI connection comes in as a `ports` object (webmidi.js on a page,
+// OpenGP50: an image goes only to a pedal of its own board (GP-5 or GP-50), as in gp5tool.py.
+// (catalog.js: the reader for a firmware's metadata.) No browser APIs in here: the MIDI connection comes in as a `ports` object (webmidi.js on a page,
 // a simulated pedal in the tests), so this file runs in browsers and in Node alike.
+
+import { parseMeta } from "./catalog.js";
 
 export const SECTIONS = { app: 0x62, dsp: 0x63, "dsp-data": 0x67, models: 0x66, presets: 0x65 };
 export const NAMES = Object.fromEntries(Object.entries(SECTIONS).map(([k, v]) => [v, k]));
 // Every section the pedal knows, in container order, with its flash address.
 export const LAYOUT = [[0x63, 0x200000], [0x67, 0x240000], [0x66, 0x280000], [0x62, 0x000000], [0x65, 0x190000]];
 const MAX_LEN = { 0x62: 0x168000, 0x63: 0x10000, 0x67: 0x100000, 0x66: 0x43000 };
+// OpenGP50: the product field per board, and the app's limit (GP-50: below its boot guard sector at 0x12A000)
+export const PRODUCTS = { gp5: "GP-5", gp50: "GP-50" };
+const APP_MAX = { gp5: MAX_LEN[0x62], gp50: 0x12A000 - 0x10000 };     // 0x12A000: the GP-50 boot guard sector
 // Sections of Valeton's V1.0.6 image: stored CRC and length (to label them).
 const STOCK_V106 = { 0x63: [0x3688, 0xC348], 0x67: [0x27A5, 0x55028], 0x66: [0x2010, 0x42FE4], 0x62: [0x985C, null], 0x65: [0xC73C, 0x2D000] };
 
@@ -25,6 +31,12 @@ export const isOpenPort = (name) => !!name && !isBluetooth(name) && OPEN_PORTS.s
 // Any GP-5 on USB: the open firmware, Valeton's or the loader ("GP-5")
 export const isPedalPort = (name) => !!name && !isBluetooth(name) && (isOpenPort(name) || hasName(name, ANY_PORT));
 // The pedal over Bluetooth MIDI: macOS names the port after the pedal, "OpenGP5 Bluetooth" ("GP-5 Bluetooth" before 1.0)
+// OpenGP50: a pedal's board from its port name. Valeton's GP-50 app and its loader show "GP-50" (the loader: jopdorp's
+// report, to check on the bench), our fork's firmware "OpenGP50". null: not a pedal on USB.
+const GP50_PORTS = ["GP-50", "OpenGP50"];
+export const boardOfPort = (name) => !name || isBluetooth(name) ? null
+  : GP50_PORTS.some((p) => hasName(name, p)) ? "gp50" : isPedalPort(name) ? "gp5" : null;
+const isOpenBoardPort = (name) => isOpenPort(name) || (!!name && !isBluetooth(name) && hasName(name, "OpenGP50"));
 const isPedalBluetooth = (name) => isBluetooth(name) && (hasName(name, "OpenGP5") || hasName(name, "GP-5"));
 // bluetoothFirst: use the pedal's Bluetooth port even while USB is connected too (testing Bluetooth on a pedal that
 // takes its power from USB; Launchpad: GP5_BLUETOOTH_FIRST=1 npm start)
@@ -39,13 +51,11 @@ export class Problem extends Error {
   status = null;     // the pedal's last update status when it refused a frame (null: it didn't answer)
 }
 
-// Why the first section didn't start. The factory loader answers 01 to a message that reached it cut off or damaged: it
-// takes each USB packet as a whole message, and Windows 11 may split one (OpenGP5 #17, #20, #23; microsoft/MIDI#944).
-// A stalled DSP updater gives no answer at all: the loader waits for it without end.
+// Why the first section didn't start. 01: the loader answered and refused, whatever version check it got (see
+// updateVersion). A stalled DSP updater gives no answer at all: the loader waits for it without end.
 const DOCS = "https://opengp5.github.io/docs/platform/known-limits/";
-export const REFUSED = "Nothing was written. The message reached the pedal damaged. This is not the DSP updater fault.\n" +
-  `On Windows 11, switch the pedal's MIDI driver to "USB Audio Device" and flash again: ${DOCS}#windows-11-error-code-01\n` +
-  "On any system: plug the pedal straight into the computer, or try another cable, port or computer.";
+export const refused = (sent) => "Nothing was written. The pedal refused to start the update, even after a version check " +
+  `(sent: ${sent.join(", ")}). This is not the DSP updater fault.\nWhat is known, and where to report it: ${DOCS}#error-code-01`;
 export const STALLED = "Nothing was written. If this happens every time, the audio processor's updater is stalling, " +
   `a known fault on some pedals: ${DOCS}#reported-dsp-update-fault`;
 
@@ -72,7 +82,8 @@ export function loadSections(blob) {
   if (blob.length < 0x38 || u32(blob, 0) !== 0x57465448) throw new Error("not an HTFW image");
   const product = new TextDecoder().decode(blob.subarray(0x0C, 0x1C)).split("\0")[0];
   const count = blob[0x22];
-  if (product !== "GP-5" || blob[0x21] || u32(blob, 0x08) !== blob.length) throw new Error("expected an uncompressed GP-5 HTFW image");
+  if (!Object.values(PRODUCTS).includes(product) || blob[0x21] || u32(blob, 0x08) !== blob.length)
+    throw new Error("expected an uncompressed GP-5 or GP-50 HTFW image");
   const base = 0x38 + 16 * count;
   if (blob.length < base) throw new Error("truncated section table");
   const order = LAYOUT.map(([t]) => t);
@@ -137,8 +148,48 @@ export function inspect(blob) {
     if (t === 0x63) errs.push(...checkDsp(d));
   }
   if (errs.length) throw new Problem("image would not boot:\n  " + errs.join("\n  "));
-  return { sections, lines };
+  return { sections, lines, board: imageBoard(blob, sections) };
 }
+
+// The board an image is for: its product field; a metadata block, if there is one, must say the same.
+export function imageBoard(blob, sections = loadSections(blob)) {
+  const product = new TextDecoder().decode(blob.subarray(0x0C, 0x1C)).split("\0")[0];
+  const board = Object.keys(PRODUCTS).find((b) => PRODUCTS[b] === product);
+  if (!board) throw new Problem(`the image is for a ${product}, not a GP-5 or GP-50`);
+  const app = (sections.find(([t]) => t === 0x62) || [])[1];
+  const m = app ? parseMeta(app) : null;
+  const meta = m ? (m.board || "gp5") : board;
+  if (meta !== board) throw new Problem(`the image's header says ${PRODUCTS[board]} but its metadata says ${PRODUCTS[meta] || meta}: rebuild it`);
+  if (app && app.length > APP_MAX[board]) throw new Problem(`the app section is too large for the ${PRODUCTS[board]} (it would reach the open storage)`);
+  return board;
+}
+
+// Refuse an image for one board on a pedal of the other, or on a pedal whose board isn't known.
+export function checkBoard(image, port) {
+  const pedal = boardOfPort(port);
+  if (!pedal) throw new Problem(`Can't tell whether the pedal on '${port}' is a GP-5 or a GP-50. Nothing was sent.`);
+  if (pedal !== image) throw new Problem(`This image is for the ${PRODUCTS[image]}, but the pedal on '${port}' is a ${PRODUCTS[pedal]}. Nothing was sent.`);
+}
+
+// ---- the version check sent before ENTER
+// Some pedals refuse the first BEGIN with 01 unless a version check came before ENTER (OpenGP5 #17, #20); they probably
+// have another factory loader than the one this was written for. The message is 11 69 and "V" + three digits + NUL, as
+// Valeton Suite sends it. Both kinds of loader answer it 14 08 01, so its answer says nothing and is ignored. The rule
+// behind it isn't known: V130 worked (Tremolo 1.3.0), V000 didn't. So the image's own version goes first, and if BEGIN
+// is still refused with nothing written, V130 once more.
+const KNOWN_VERSION = "V130";
+
+// The version to announce: the firmware's own (its metadata, 1.3.0 -> V130), else the label in the DSP section's header
+// (Valeton's images: V106), else the one known to work.
+export function updateVersion(sections) {
+  const secs = new Map(sections), app = secs.get(0x62), dsp = secs.get(0x63);
+  const v = /^(\d+)\.(\d+)\.(\d+)/.exec(app ? parseMeta(app)?.version ?? "" : "");
+  if (v) return "V" + v.slice(1).map((x) => Math.min(+x, 9)).join("");
+  const label = dsp ? String.fromCharCode(...dsp.subarray(8, 12)) : "";
+  return /^V\d{3}$/.test(label) ? label : KNOWN_VERSION;
+}
+
+export const versionCheck = (version) => buildSysex(CLASS_CMD, 0, [0x11, 0x69, ...new TextEncoder().encode(version), 0]);
 
 // ------------------------------------------------------------------ framing (gp5_proto.py)
 
@@ -209,11 +260,11 @@ export async function find(ports) {
   const names = await ports.names();
   let name = options.bluetoothFirst && names.find(isPedalBluetooth);
   if (name) return [name, MODE_OPEN];
-  name = names.find(isOpenPort);
+  name = names.find(isOpenBoardPort);
   if (name) return [name, MODE_OPEN];
   name = names.find(isPedalBluetooth);                                // USB first; else the pedal over Bluetooth
   if (name) return [name, MODE_OPEN];
-  name = names.find(isPedalPort);
+  name = names.find(boardOfPort);
   if (!name) return [null, null];
   let link;
   try { link = await ports.open(name); } catch { return [null, null]; }   // still restarting: "not there yet"
@@ -283,26 +334,43 @@ async function sendReliably(link, raw, timeout, what) {
 // Find the pedal (in any mode), returning [name, mode] or [null, null].
 export const status = find;
 
-// Write `sections` ([[type, data]]). say(text) logs; progress(sectionName, done, total).
+// Write `sections` ([[type, data]]). say(text) logs; progress(sectionName, done, total). board: the image's (inspect's
+// `board`); the pedal's must match, checked before the restart into update mode and again on the loader's port.
+// version: what to announce (updateVersion of the whole image; by default of the sections given).
 // Returns the mode the pedal is in afterwards (null if it did not re-appear).
-export async function flash(ports, sections, say, progress) {
+export async function flash(ports, sections, say, progress, board, version) {
+  if (!PRODUCTS[board]) throw new Problem("flash: which board is the image for?");
+  const [first] = await find(ports);
+  if (first && !isBluetooth(first)) checkBoard(board, first);
   const name = await toLoader(ports, say);
+  checkBoard(board, name);
   const link = await ports.open(name);
   let started = false;
-  try {
-    if (!(await ask(link, [0x12, 0x30], [0x11, 0x30], Timing.reply))) throw new Problem(`The loader does not answer on ${name}.`);
+  const versions = [...new Set([version || updateVersion(sections), KNOWN_VERSION])], sent = [];
+  const enter = async () => {
+    sent.push(versions.shift());
+    await sendAcked(link, versionCheck(sent[sent.length - 1]), Timing.reply);   // answered 01 even when it helps: ignored
     await sendReliably(link, buildSysex(CLASS_CMD, 0, [0x11, 0x60]), Timing.ack, "the start of the update");
     await sleep(Timing.settle);
+  };
+  try {
+    if (!(await ask(link, [0x12, 0x30], [0x11, 0x30], Timing.reply))) throw new Problem(`The loader does not answer on ${name}.`);
+    await enter();
     for (const [t, data] of sections) {
       const body = buildUpdateStream(data, t).slice(1, -1);       // BEGIN, DATA..., END_SEC
       const total = body.length - 2;
       say(`${NAMES[t]} (0x${hex2(t)}): erasing, then ${data.length} bytes in ${total} packets`);
-      try {
-        await sendReliably(link, body[0][1], Timing.begin, `the erase of the ${NAMES[t]} section`);
-      } catch (e) {
-        if (!started && e instanceof Problem)
-          throw new Problem(e.message + "\n" + (e.status === null ? STALLED : REFUSED));
-        throw e;
+      for (;;) {
+        try {
+          await sendReliably(link, body[0][1], Timing.begin, `the erase of the ${NAMES[t]} section`);
+          break;
+        } catch (e) {
+          if (started || !(e instanceof Problem)) throw e;
+          if (e.status === null) throw new Problem(e.message + "\n" + STALLED);
+          if (!versions.length) throw new Problem(e.message + "\n" + refused(sent));
+        }
+        say(`  refused (nothing was written); trying again as ${versions[0]}`);
+        await enter();
       }
       started = true;
       await sleep(Timing.beginSettle);

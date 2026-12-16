@@ -21,28 +21,21 @@ Read [J7 recovery](j7-recovery.md) before starting.
 A pedal that a stalled flash leaves starting in update mode can run again without J7:
 [Pedal stuck in update mode](j7-recovery.md#pedal-stuck-in-update-mode) (`gp5tool.py unstick`, over USB).
 
-### Windows 11: error code 01
+### Error code 01
 
-A flash may stop with **stopped acknowledging at the erase ... (error code 01)** before anything is written. This is
-not the DSP fault above: a pedal with that fault gives **no answer**. Error 01 means the pedal received a damaged
-message.
+A flash stops with **stopped acknowledging at the erase ... (error code 01)** before anything is written. The pedal
+answered and did not accept the update. This is not the DSP fault above: with that fault the pedal gives no answer.
 
-The likely cause is Windows 11. Since updates in early 2026 (KB5074105, KB5077181), Windows may split a long MIDI
-message over several USB packets. The pedal's loader reads each packet as a whole message, so it refuses the pieces.
-Valeton Suite can fail the same way. Microsoft tracks this in
-[microsoft/MIDI #944](https://github.com/microsoft/MIDI/issues/944), where many people with Valeton pedals fixed it by changing the
-driver:
+Some GP-5s need a version check at the start of an update
+([#17](https://github.com/OpenGP5/OpenGP5/issues/17), [#20](https://github.com/OpenGP5/OpenGP5/issues/20)). The cause is
+not confirmed. `gp5tool.py`, the web flasher and Launchpad from 0.6.1 send the check. Launchpad 0.6.0 and earlier do not.
+The check has not been tested on an affected pedal.
 
-1. Connect the pedal and open **Device Manager**.
-2. Under **Sound, video and game controllers**, right-click the GP-5's MIDI entry and choose **Update driver**.
-3. Choose **Browse my computer for drivers**, then **Let me pick from a list of available drivers on my computer**.
-4. Choose **USB Audio Device** instead of **UsbMidi2-ACX**. If it isn't listed, clear **Show compatible hardware**.
-5. Put the pedal in update mode (hold the foot switch and PARA while you plug it in) and check its entry again.
-   Windows may list the pedal separately in update mode.
-6. Flash again.
-
-Windows may go back to the other driver after an update. Flashing from a Mac, Linux or Windows 10 avoids the problem.
-OpenGP5 has not yet tested these steps on a GP-5; [report](https://github.com/OpenGP5/OpenGP5/issues) how they went.
+1. Update the tool, or reload the web flasher.
+2. Flash again.
+3. If it still stops with error code 01, unplug the pedal and plug it back in. It starts the firmware it had.
+4. [Report it](https://github.com/OpenGP5/OpenGP5/issues). Include the whole message and whether the pedal came with
+   Chinese menus.
 
 ### Other flash and backup limits
 

@@ -1,4 +1,3 @@
-// Copied from apps/launchpad/src/lib/dcformat.js by web/remote/sync.mjs: edit the original, then run node web/remote/sync.mjs.
 // Dreamcatcher's settings as the pedal shows them: sections, names and the value texts, ported from its
 // nds32/controls.c (the same integer maths, so Launchpad shows exactly what the pedal's screen does).
 // Values are Launchpad's 37 (DC.PARAMS: the 36 settings in params.h order, then VOLUME).

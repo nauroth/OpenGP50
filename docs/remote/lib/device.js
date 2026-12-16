@@ -1,4 +1,3 @@
-// Copied from apps/launchpad/src/lib/device.js by web/remote/sync.mjs: edit the original, then run node web/remote/sync.mjs.
 // The connected pedal: what it is running, and the reads and writes Launchpad does over the OpenGP5 platform's
 // USB commands (platform/nds32/main.c: 7E 05 read flash, 7E 07 erase / 7E 08 program the store and data areas).
 import { readPedalMeta, kindOf } from "./fwmeta.js";

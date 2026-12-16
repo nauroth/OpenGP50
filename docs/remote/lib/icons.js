@@ -1,4 +1,3 @@
-// Copied from apps/launchpad/src/lib/icons.js by web/remote/sync.mjs: edit the original, then run node web/remote/sync.mjs.
 // Icons: Tabler Icons (outline), MIT License, https://tabler.io/icons (copyright Paweł Kuna).
 // icon(name) -> inline SVG markup, drawn in currentColor.
 const P = {

@@ -34,7 +34,7 @@ Download the file for your computer from
 |---|---|
 | macOS, Apple silicon | `OpenGP5 Launchpad-…-arm64.dmg` |
 | macOS, Intel | `OpenGP5 Launchpad-….dmg` |
-| Windows | `OpenGP5 Launchpad Setup … x64.exe` to install; from 0.6, `OpenGP5 Launchpad … portable x64.exe` to run without installing; or the x64 / ARM64 Windows ZIP |
+| Windows | `OpenGP5 Launchpad Setup … x64.exe` to install; from 0.6.1, `OpenGP5 Launchpad Windows portable … x64.exe` to run without installing; or the x64 / ARM64 Windows ZIP |
 | Linux | An `.AppImage` or `.deb`; choose `x86_64` / `amd64` for most PCs, or `arm64` for ARM |
 
 Your system may warn you because the app has no code signature.

@@ -7,7 +7,7 @@
 <meta name="description" content="Flash OpenGP5 or Valeton firmware onto a Valeton GP-5 from your browser, over USB.">
 <meta name="color-scheme" content="light dark">
 <style>
-  /* The look of OpenGP5 Launchpad (apps/launchpad/src/styles.css): its light and dark themes, picked by the system,
+  /* The look of OpenGP5 Launchpad (its src/styles.css): its light and dark themes, picked by the system,
    * and its "flash" colour (sky). Type: Atkinson Hyperlegible Next and Mono, SIL OFL (fonts/). */
   @font-face { font-family: "Atkinson Hyperlegible Next"; src: url("fonts/AtkinsonHyperlegibleNext.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
   @font-face { font-family: "Atkinson Hyperlegible Mono"; src: url("fonts/AtkinsonHyperlegibleMono.woff2") format("woff2"); font-weight: 200 800; font-display: swap; }
@@ -388,7 +388,7 @@ $("flash").onclick = async () => {
   try {
     const mode = await F.flash(ports, chosen, (s) => { log(s); $("progresslabel").textContent = s.split("\n")[0]; },
       (name, i, n) => { $("progress").value = (doneBefore[name] + i) / totalPackets; $("progresslabel").textContent = `Writing ${name}: ${Math.round(100 * i / n)} %`; },
-      image.board);
+      image.board, F.updateVersion(image.sections));
     const secs = Math.round((performance.now() - t0) / 1000);
     $("progress").value = 1;
     const ok = mode === F.MODE_OPEN || mode === F.MODE_STOCK;

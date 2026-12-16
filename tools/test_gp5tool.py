@@ -15,9 +15,11 @@ class FakePedal:
     """Ports + loader protocol as observed on the test unit."""
 
     def __init__(self, mode=MODE_STOCK, nak_every=0, stall_begin=False, nak_begin=False, die_at=None, stay_in_loader=False, mute=False,
-                 after=None, silent_queries=0):
+                 after=None, silent_queries=0, wants_version=None):
         self.mode, self.nak_every, self.stall_begin, self.die_at = mode, nak_every, stall_begin, die_at
         self.nak_begin = nak_begin
+        self.wants_version = wants_version             # the versions it accepts before ENTER (OpenGP5 #17, #20); None: any or none
+        self.checks, self.announced, self.allowed = [], None, wants_version is None
         self.stay_in_loader, self.mute, self.after = stay_in_loader, mute, after
         self.silent_queries = silent_queries
         self.present = True
@@ -55,10 +57,16 @@ class FakePedal:
                     self.silent_queries -= 1
                     return []
                 return [bytes([0x11, 0x30, 0x01, 0x01])]
-            if pl == b"\x11\x60": return [ACK]
+            if pl[:2] == b"\x11\x69":                   # 01 from both kinds of loader, also when it helps
+                self.announced = pl[2:].rstrip(b"\0").decode(); self.checks.append(self.announced)
+                return [NAK]
+            if pl == b"\x11\x60":
+                self.allowed = self.wants_version is None or self.announced in self.wants_version
+                self.announced = None
+                return [ACK]
             if pl[:2] == b"\x11\x61":
                 if self.stall_begin: return []
-                if self.nak_begin: return [NAK]
+                if self.nak_begin or not self.allowed: return [NAK]
                 count, length = struct.unpack_from("<II", pl, 6)
                 self.cur = dict(type=pl[2], count=count, length=length, buf=bytearray(), next=0)
                 return [ACK]
@@ -293,12 +301,44 @@ class FlashRuns(unittest.TestCase):
         self.assertEqual(p.written, {}); self.assertFalse(p.ended)
 
     def test_refused_erase_is_not_called_a_stall(self):
-        """Error 01 = the loader got the message damaged (Windows 11 splits it): not the DSP updater's fault."""
+        """Error 01 = the loader answered and refused: not the DSP updater's fault."""
         p = FakePedal(MODE_LOADER, nak_begin=True)
         with self.assertRaises(Problem) as c: self.run_flash(p)
-        self.assertIn("error code 01", str(c.exception)); self.assertIn("Windows 11", str(c.exception))
+        self.assertIn("error code 01", str(c.exception)); self.assertIn("version check", str(c.exception))
         self.assertNotIn("stalling", str(c.exception))
         self.assertEqual(p.written, {}); self.assertFalse(p.ended)
+
+    def test_the_version_check_frame_is_valetons(self):
+        """the frame Valeton Suite was captured sending for V103"""
+        self.assertEqual(gp5tool.version_check("V103").hex(" "),
+                         "f0 01 0f 00 01 00 00 00 07 01 01 06 09 05 06 03 01 03 00 03 03 00 00 f7")
+
+    def test_version_to_announce(self):
+        import sys
+        sys.path.insert(0, str(ROOT / "platform"))
+        import manifest
+        def app(v): return tiny_app() + manifest.meta_block({"id": "x", "name": "X", "version": v})
+        dsp = tiny_dsp()
+        for v, want in (("1.3.0", "V130"), ("2.0.0-beta.1", "V200"), ("1.12.3", "V193")):
+            self.assertEqual(gp5tool.update_version([(0x63, dsp), (0x62, app(v))]), want)
+        self.assertEqual(gp5tool.update_version([(0x63, dsp), (0x62, tiny_app())]), "V106")      # no manifest: the DSP label
+        self.assertEqual(gp5tool.update_version([(0x62, tiny_app())]), "V130")
+        self.assertEqual(gp5tool.update_version([(0x63, bytes(0x500))]), "V130")
+
+    def test_a_pedal_that_wants_a_version_check(self):
+        p = FakePedal(MODE_LOADER, wants_version={"V130"})
+        gp5tool.flash(p, self.small, self.log.append, version="V130", board="gp5")
+        self.assertEqual((p.checks, p.written), (["V130"], dict(self.small)))
+        cmds = p.sent_cmds
+        self.assertLess(cmds.index(b"\x11\x69"), cmds.index(b"\x11\x60"))      # before ENTER
+
+    def test_a_refused_version_is_followed_by_the_known_one(self):
+        p = FakePedal(MODE_LOADER, wants_version={"V130"})
+        gp5tool.flash(p, self.small, self.log.append, version="V100", board="gp5")
+        self.assertEqual((p.checks, p.written), (["V100", "V130"], dict(self.small)))
+        p = FakePedal(MODE_LOADER, wants_version=set())
+        with self.assertRaises(Problem) as c: gp5tool.flash(p, self.small, self.log.append, version="V100", board="gp5")
+        self.assertIn("V100, V130", str(c.exception)); self.assertEqual(p.written, {}); self.assertFalse(p.ended)
 
     def test_dying_mid_section_reports_incomplete_and_never_ends_image(self):
         p = FakePedal(MODE_LOADER, die_at=500)
@@ -380,7 +420,7 @@ class FlashRuns(unittest.TestCase):
         p.handle = lambda raw: (sent.append(bytes(raw)), orig(raw))[1]
         data = dict(self.sections)[0x63]
         self.run_flash(p, [(0x63, data)])
-        want = [m for _, m in build_update_stream(data, 0x63)]
+        want = [gp5tool.version_check("V106")] + [m for _, m in build_update_stream(data, 0x63)]
         got = [s for s in sent if parse_sysex(s)[3][:2] != b"\x12\x30"]
         self.assertEqual(got, want)
 

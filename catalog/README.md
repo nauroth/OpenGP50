@@ -1,28 +1,26 @@
 # The firmware catalog
 
-Firmwares built with OpenGP5 that anyone can install: OpenGP5 Launchpad and the web flasher list them. Each
-firmware is one file here, `catalog/<id>.json`, added and updated by pull request.
+The catalog lists firmwares built with OpenGP5. Launchpad and the web flasher read it. Each firmware is one file, `catalog/<id>.json`, added and updated by pull request.
 
 The catalog is also the **registry of firmware ids**. A firmware's `id` (in its `firmware.json`) names its storage on
 the pedal, so two firmwares with the same id would read each other's settings. A file here claims an id: a listing
-with no releases yet (`"releases": []`) is fine, to claim one early. `reserved.json` lists ids nobody can use.
+with no releases yet (`"releases": []`) claims an id before the first release. `reserved.json` lists ids nobody can use.
 
-> **Firmwares listed here are not reviewed by OpenGP5.** The checks below make sure a download is the file its
-> author listed, says what it is, and was built for a platform it says. They don't check what the code does. Install
-> what you trust, and know how to [recover your pedal](../GETTING-STARTED.md#recovery).
-> Listings from OpenGP5's own repositories are marked as such.
+> **Firmwares listed here are not reviewed by OpenGP5.** The checks below confirm that a download is the listed file and
+> that its id, version and platform match the listing. They do not check what the code does. See
+> [Recovery](../GETTING-STARTED.md#recovery) before installing. Listings from OpenGP5's repositories are marked.
 
-## How Launchpad and the web flasher use it
+## Use in Launchpad and the web flasher
 
 - **Launchpad** (Flash page, *More from the catalog*) downloads a release, checks its size and checksum against the
-  catalog and what the image says it is, and only then offers to flash it. It keeps the list for when it's offline.
+  catalog, checks the image's metadata, and then offers to flash it. It keeps a copy of the list for offline use.
 - **The web flasher** downloads OpenGP5's own listings itself. A web page can't download files from GitHub releases,
-  so for those it links to the download; when you drop the file in, it recognises it by its checksum and says which
-  listing it is (or warns that it isn't the file listed).
+  so for other listings it links to the download. It identifies a file you open by its checksum and shows the
+  listing, or a warning if the file does not match.
 - Both show *Not reviewed by OpenGP5* and who made it, for every listing that isn't OpenGP5's, and hide a listing that
   is the same version as one they already ship.
 
-## Listing your firmware
+## Adding a firmware
 
 1. Build a release: with the [firmware template](https://github.com/OpenGP5/firmware-template), push a tag such as
    `v1.0.0` and its workflow publishes `GP-5_<id>.bin` on your repository's Releases page.
@@ -59,7 +57,7 @@ CI checks the listing and downloads each new release to check it:
 - the image's own metadata says the same id, version and platform;
 - the index is up to date.
 
-A new release: add it at the top of `releases`. Keep older ones listed, so people can go back.
+A new release: add it at the top of `releases`. Keep older releases listed.
 
 ## Fields
 
